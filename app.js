@@ -213,7 +213,7 @@ function matchDetail(id) {
   goldData = goldDiff(rows);
   setTimeout(() => drawGold(goldData));
   return `
-    ${pageHead(`${dayLabel(m['날짜'])} ${esc(m['시작 시각'])}`, `<span class="num">${m['게임 시간(분)']}분</span> · 패치 ${m['패치']} · <a href="#">경기 목록으로</a>`)}
+    ${pageHead(`${dayLabel(m['날짜'])} ${esc(m['시작 시각'])}`, `<span class="num">${m['게임 시간(분)']}분</span> · 패치 ${m['패치']} · <a href="#/matches">경기 목록으로</a>`)}
     <div class="card">
       <div class="board">
         <div class="side blue">블루 ${blueWon ? resultTag('승') : resultTag('패')}</div>
@@ -541,7 +541,8 @@ function buildView() {
       "다시 짜기"는 비슷하게 균형 잡힌 조합 중 다른 것을 고릅니다.</p>`;
 }
 
-const onBuild = () => location.hash === '#/build';
+// 첫 화면(주소 없음)이 팀 짜기다. #/build는 예전 링크.
+const onBuild = () => ['', '#', '#/', '#/build'].includes(location.hash);
 app.addEventListener('click', e => {
   const act = onBuild() && e.target.closest('[data-act]')?.dataset.act;
   if (!act) return;
@@ -595,8 +596,8 @@ function route() {
   const [, page, arg] = location.hash.split('/');
   const id = arg && decodeURIComponent(arg);
   app.innerHTML = page === 'm' ? matchDetail(id) : page === 'p' ? playerDetail(id) : page === 'players' ? playerList()
-    : page === 'build' ? buildView() : matchList();
-  const section = page === 'p' || page === 'players' ? 'players' : page === 'build' ? 'build' : '';
+    : page === 'matches' ? matchList() : buildView();
+  const section = page === 'p' || page === 'players' ? 'players' : page === 'm' || page === 'matches' ? 'matches' : '';
   for (const a of document.querySelectorAll('[data-nav]')) a.toggleAttribute('aria-current', a.dataset.nav === section);
   scrollTo(0, 0);
 }

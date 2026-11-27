@@ -12,7 +12,7 @@ py -m http.server 8000
 
 | 뷰 | 예시 파일 | 지금 사이트의 해시 |
 |---|---|---|
-| 경기 목록 (홈) | [matches.html](examples/matches.html) | `#` |
+| 경기 목록 | [matches.html](examples/matches.html) | `#/matches` (2026-11-28부터 첫 화면은 팀 짜기 `#`) |
 | 경기 상세 | [match.html](examples/match.html) | `#/m/<id>` |
 | 인원 목록 (리더보드) | [players.html](examples/players.html) | `#/players` |
 | 인원 상세 | [player.html](examples/player.html) | `#/p/<id>` |
