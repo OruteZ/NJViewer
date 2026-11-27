@@ -18,8 +18,7 @@ SHEETS = {
 
 OUT = pathlib.Path(__file__).parent / "data"
 
-# 실명 열. public 저장소에 올라가지 않도록 JSON에서 뺀다.
-DROP = {"이름"}
+# 선수 탭의 '이름' 열은 화면 표시·계정 묶기에 쓴다. 실명 공개를 원치 않는 멤버는 시트에서 별명을 적는다.
 
 
 def convert(value: str):
@@ -35,7 +34,7 @@ def convert(value: str):
 
 
 def parse(text: str) -> list[dict]:
-    return [{k: convert(v) for k, v in row.items() if k not in DROP} for row in csv.DictReader(io.StringIO(text))]
+    return [{k: convert(v) for k, v in row.items()} for row in csv.DictReader(io.StringIO(text))]
 
 
 def bad_history_cells(rows: list[dict]) -> list[str]:
@@ -61,7 +60,7 @@ def main():
         print(f"{name}: {len(rows)}줄 → data/{name}.json")
 
 
-assert parse("game_id,win,gold,name,이름\n7,1,1500.5,,홍길동\n") == [{"game_id": 7, "win": 1, "gold": 1500.5, "name": None}]
+assert parse("game_id,win,gold,name,이름\n7,1,1500.5,,홍길동\n") == [{"game_id": 7, "win": 1, "gold": 1500.5, "name": None, "이름": "홍길동"}]
 assert bad_history_cells(parse("날짜,승리 탑,MVP,ACE\n26.01.10,a#KR1,과거멤버1,(미등록)\n26.01.11,홍길동,b#1,\n26.11.30,c#1,,\n26.11.30,,,\n")) == ["2행 ACE", "3행 승리 탑", "5행 승리 탑"]
 if __name__ == "__main__":
     main()

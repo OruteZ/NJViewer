@@ -575,9 +575,10 @@ function route() {
   scrollTo(0, 0);
 }
 
-// 시트 '별명' 열이 있으면 라이엇ID → 별명으로 사람을 묶는다(다계정·닉변). 없으면 라이엇ID 그대로.
+// 선수 탭 '이름' 열(실명, 원치 않으면 본인 별명)로 라이엇ID → 사람을 묶는다(다계정·닉변). 비어 있으면 라이엇ID 그대로.
+// 이름이 같은 두 사람은 한 사람으로 묶이므로, 겹치면 시트에서 이름을 구분해 적는다.
 function personMap(p) {
-  const nick = new Map(p.filter(r => r['별명'] != null && String(r['별명']).trim()).map(r => [idKey(r['라이엇ID']), String(r['별명']).trim()]));
+  const nick = new Map(p.filter(r => r['이름'] != null && String(r['이름']).trim()).map(r => [idKey(r['라이엇ID']), String(r['이름']).trim()]));
   return id => id == null ? id : nick.get(idKey(id)) ?? id;
 }
 
