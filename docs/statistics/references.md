@@ -18,6 +18,16 @@
 | [비공식] | Rosenbaum. *Measuring How NBA Players Help Their Teams Win.* 82games.com (2004) | APM 원형 |
 | [공식] | FIDE Rating Regulations (2024): 신규 최소 5판 공개, 첫 30판 K=40. https://handbook.fide.com/chapter/B022024 | Elo 땜질 규칙, 배치 기간 |
 
+## 팀 편성 (06)
+
+| 근거 | 출처 | 쓰인 곳 |
+|---|---|---|
+| [논문] | TrueSkill 논문(위) — 2팀 승리 확률, 매치 품질(무승부 확률 기반). 구현 참고: Python `trueskill` 문서 `quality()` https://trueskill.readthedocs.io/ | `predictWin`, 대안 지표 |
+| [공식] | Blizzard, *Introducing Role Queue* (Overwatch, 2019) — 역할별 레이팅, 선택한 역할 레이팅으로 매칭, 역할별 배치 5판. https://overwatch.blizzard.com/en-us/news/23060961/ | 라인별 실력 근거 |
+| [구현] | inhouse_bot 라인별 레이팅 탐색 스크립트(아래 실사례) — 조합별 예상 승률로 편성 | 라인 고려 편성 |
+| [사례] | FiveThirtyEight, *How Our NFL Predictions Work* — 점수 차 배율 + 자기상관 보정. https://fivethirtyeight.com/methodology/how-our-nfl-predictions-work | 점수 차 활용 |
+| [논문] | Abramowitz & Stegun, *Handbook of Mathematical Functions* (1964), 식 7.1.26 | `normCdf` 근사 |
+
 ## 실사례 (02·03·05)
 
 | 근거 | 출처 | 쓰인 곳 |

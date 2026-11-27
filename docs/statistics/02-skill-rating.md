@@ -82,31 +82,16 @@ $$P(\text{A팀 승}) = \Phi\!\left(\frac{\sum_{i\in A}\mu_i - \sum_{j\in B}\mu_j
 1. 모든 플레이어 `rating()`으로 시작 (`μ=25, σ=8.33`).
 2. `matches.json`을 `날짜 + 시작 시각` 오름차순으로 재생(replay). 매 경기 `[블루 5명], [레드 5명]`을 승패 순서로 `rate()`.
 3. 페이지 로드마다 처음부터 다시 계산한다. 경기 수천 판까지 밀리초 단위라 저장할 필요 없음.
-4. 표시값: `ordinal = μ − 3σ`. 정렬도 이것으로.
-5. 실력 변화(폼 변화) 반영: 매 경기 전 `σ`를 약간 늘리는 동적 항 `τ`(TrueSkill/OpenSkill 공통 개념) 사용. 기본값으로 시작하고 README의 검증 절차로 조정.
+4. **편성에는 `μ`, `σ`를 그대로** 쓴다(`predictWin`, 06). 순위표 표시값만 `ordinal = μ − 3σ`.
+5. 실력 변화(폼 변화) 반영: 매 경기 전 `σ`를 약간 늘리는 동적 항 `τ = 25/300`(openskill.py 기본값). 검증 절차로 조정.
+6. 시드: 판이 적은 동안은 초기 `μ`를 운영진 평가 등으로 줄 수 있다(`seeds`, 06 §3).
 
-**스케치 (빌드 없는 정적 사이트 기준):**
-
-```js
-// <script type="module"> 필요. 버전별 API 차이가 있으니 도입 시 README 확인.
-import { rating, rate, ordinal } from 'https://cdn.jsdelivr.net/npm/openskill@4/+esm';
-
-const byTime = [...matches].sort((a, b) => (a['날짜'] + a['시작 시각'].padStart(5, '0')).localeCompare(b['날짜'] + b['시작 시각'].padStart(5, '0')));
-const R = new Map();
-const get = id => R.get(id) ?? rating();
-for (const m of byTime) {
-  const blue = m['블루 팀'].split(', '), red = m['레드 팀'].split(', ');
-  const [win, lose] = m['승리 진영'] === '블루' ? [blue, red] : [red, blue];
-  const [w, l] = rate([win.map(get), lose.map(get)]);   // 첫 팀이 1등
-  win.forEach((id, i) => R.set(id, w[i]));
-  lose.forEach((id, i) => R.set(id, l[i]));
-}
-// 표시: ordinal(R.get(id)), 불확실성: R.get(id).sigma
-```
-
-주의: `시작 시각`이 `0:19`처럼 한 자리 시(時)라 문자열 정렬 시 패딩 필요. 자정 넘긴 경기는 `날짜`가 이미 다음 날로 기록되어 있어 그대로 정렬하면 된다.
+**구현:** [`rating.js`](../../rating.js) — 외부 라이브러리 없이 Plackett-Luce 업데이트를 직접 구현(`rateTeams`). openskill.js README의 2:2 예시값과 소수 둘째 자리까지 일치하는지 파일 안에서 `console.assert`로 검사한다.
+- `replay(matches, seeds, onGame)` — 시간순 재생. `시작 시각`이 `0:19`처럼 한 자리 시(時)라 패딩해서 정렬. 자정 넘긴 경기는 `날짜`가 이미 다음 날로 기록되어 있다.
+- `rateAll` — 표시용 값(score, tier, 배치 중, 휴면) 포함 결과
+- `predictWin`, `buildTeams`, `brier` — 편성과 검증(06)
 
 **지금 하지 않는 것 (YAGNI):**
-- 라인별 레이팅 — 1인당 7판을 5개로 쪼개면 라인당 1~2판. 4단계에서.
-- 개인 지표 가중 — 승패와 이중 계산 위험(03). 4단계에서 TrueSkill 2/PandaSkill 방식으로.
+- 라인별 레이팅 — 1인당 7판을 5개로 쪼개면 라인당 1~2판. 편성에는 우선 **전체 μ + 라인 감점**으로 근사(06 §2). 1인당 30판 이후 라인별 레이팅 검토.
+- 개인 지표 결합 — 편성 목적에선 이중 계산보다 **예측력**이 기준. `brier`가 개선될 때만(03 §1, 06 §5).
 - 진영 보정 — 표본이 쌓여 블루 승률이 Wilson 구간상 50%를 벗어날 때.
