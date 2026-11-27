@@ -59,25 +59,27 @@ const TEAM_LANES = ['탑', '정글', '미드', '원딜', '서폿'];
 const isoDate = s => { const [y, m, d] = String(s).match(/\d+/g).map(Number); return `${y < 100 ? 2000 + y : y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };
 const idKey = id => String(id).toLowerCase().replace(/\s/g, ''); // 손으로 적은 ID의 대소문자·공백 차이 흡수
 
-// matches.json + history.json → 시간순 경기 목록(같은 경기는 하나로). history 경기에는 mvp/ace/라인 순서가 있다.
-// 과거 기록에 아직 없는 경기(최근 경기)는 matches.json에서 가져와 뒤에 붙인다.
+// matches.json + history.json → 시간순 경기 목록(같은 경기는 하나로).
+// 두 쪽에 다 있는 경기는 상세 기록(matches.json: game_id·시각·진영) 쪽을 남기고, 과거 기록의 MVP/ACE·라인 순서만 붙인다.
+// lineup: [승리팀, 패배팀] 탑→서폿 순서(과거 기록에서 온 경기만). lanes: true는 과거 기록에만 있는 경기.
 function allGames(matches, history = []) {
   const canon = new Map(matches.flatMap(m => [...m['블루 팀'].split(', '), ...m['레드 팀'].split(', ')]).map(id => [idKey(id), id]));
   const id = x => canon.get(idKey(x)) ?? String(x).trim();
   const H = history.map(h => {
     const W = TEAM_LANES.map(l => id(h[`승리 ${l}`])), L = TEAM_LANES.map(l => id(h[`패배 ${l}`]));
     // 시작 시각 '' → 같은 날 안에서는 시트 순서 유지(안정 정렬), 같은 날 실제 시각 경기보다 앞
-    return { '날짜': isoDate(h['날짜']), '시작 시각': '', '블루 팀': W.join(', '), '레드 팀': L.join(', '), '승리 진영': '블루', mvp: h.MVP ? id(h.MVP) : null, ace: h.ACE ? id(h.ACE) : null, lanes: true };
+    return { '날짜': isoDate(h['날짜']), '시작 시각': '', '블루 팀': W.join(', '), '레드 팀': L.join(', '), '승리 진영': '블루', mvp: h.MVP ? id(h.MVP) : null, ace: h.ACE ? id(h.ACE) : null, lineup: [W, L], lanes: true };
   });
   const sides = m => { const b = m['블루 팀'].split(', ').sort().join(), r = m['레드 팀'].split(', ').sort().join(); return m['승리 진영'] === '블루' ? [b, r] : [r, b]; };
   const used = new Set();
-  const extra = matches.filter(m => {
+  const live = matches.map(m => {
     const [w, l] = sides(m);
     const i = H.findIndex((h, j) => !used.has(j) && Math.abs(Date.parse(h['날짜']) - Date.parse(m['날짜'])) <= 864e5 && sides(h)[0] === w && sides(h)[1] === l);
-    if (i < 0) return true;
-    used.add(i); return false;
+    if (i < 0) return m;
+    used.add(i);
+    return { ...m, mvp: H[i].mvp, ace: H[i].ace, lineup: H[i].lineup };
   });
-  return [...H, ...extra].sort((a, b) => when(a).localeCompare(when(b)));
+  return [...H.filter((_, j) => !used.has(j)), ...live].sort((a, b) => when(a).localeCompare(when(b)));
 }
 
 // MVP/ACE: 한 사람이 정한 주관 평가지만 과거 188판에서 승패만 쓴 레이팅보다 예측력이 높았다(06 §8).
@@ -104,10 +106,11 @@ function replay(games, seeds = {}, onGame) {
       const id = order[i][j], o = get(id);
       R.set(id, { ...o, ...r, games: o.games + 1, last: m['날짜'] });
     }));
-    if (m.mvp && m.ace) { // 과거 기록(MVP/ACE가 적힌 경기만): 팀 배열이 탑→서폿 순서
+    if (m.mvp && m.ace && m.lineup) { // 과거 기록에 MVP/ACE가 적힌 경기만. lineup은 탑→서폿 순서
+      const [win, lose] = m.lineup;
       const tally = (t, k, who) => t.forEach((id, l) => { const r = R.get(id); r.mv += (id === who) - rate(k, l); r.mn++; });
-      tally(order[0], 'mvp', m.mvp); tally(order[1], 'ace', m.ace);
-      lane.mvp[order[0].indexOf(m.mvp)]++; lane.ace[order[1].indexOf(m.ace)]++; lane.n++;
+      tally(win, 'mvp', m.mvp); tally(lose, 'ace', m.ace);
+      lane.mvp[win.indexOf(m.mvp)]++; lane.ace[lose.indexOf(m.ace)]++; lane.n++;
     }
   }
   return R;
@@ -227,7 +230,8 @@ function buildTeams(pool, rng = Math.random) {
   const W = ['A#1', 'B#1', 'C#1', 'D#1', 'E#1'], L = ['F#1', 'G#1', 'H#1', 'I#1', 'J#1'];
   const hist = [{ '날짜': '26.11.26', ...Object.fromEntries(TEAM_LANES.flatMap((l, i) => [[`승리 ${l}`, W[i].toLowerCase()], [`패배 ${l}`, ` ${L[i]}`]])), MVP: 'a#1', ACE: 'F#1' }];
   const live = [{ '날짜': '2026-11-25', '시작 시각': '23:39', '블루 팀': L.join(', '), '레드 팀': W.join(', '), '승리 진영': '레드' }];
-  console.assert(allGames(live, hist).length === 1, 'allGames 중복 제거', allGames(live, hist));
+  const merged = allGames(live, hist);
+  console.assert(merged.length === 1 && merged[0]['시작 시각'] === '23:39' && merged[0]['날짜'] === '2026-11-25' && merged[0].mvp === 'A#1' && !merged[0].lanes, 'allGames 중복 제거(상세 기록 우선)', merged);
   const R = rateAll(live, { history: hist });
   console.assert(R.get('A#1').mu > R.get('B#1').mu && R.get('F#1').mu > R.get('G#1').mu && R.size === 10, 'MVP/ACE 반영', [...R]);
   // MVP/ACE 칸이 빈 경기는 승패만 반영: 같은 팀 안에서 실력 차가 생기지 않는다
