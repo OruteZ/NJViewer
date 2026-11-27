@@ -4,6 +4,10 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>내전 통계</title>
+  <script>
+    // 저장된 테마를 그리기 전에 적용한다(깜빡임 방지). 없으면 시스템 설정을 따른다.
+    try { const t = localStorage.getItem('njv.theme'); if (t) document.documentElement.dataset.theme = t; } catch {}
+  </script>
   <link rel="stylesheet" href="style.css">
   <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
 </head>
@@ -14,9 +18,15 @@
       <a href="#" data-nav="">경기</a>
       <a href="#/players" data-nav="players">인원</a>
       <a href="#/build" data-nav="build">팀 짜기</a>
+      <button class="theme" id="theme" type="button" aria-label="라이트 모드로 바꾸기">☀</button>
     </nav>
   </header>
   <main id="app" aria-busy="true"></main>
+  <footer class="foot">
+    <p id="updated"></p>
+    <p>내전 통계 was created under Riot Games' "Legal Jibber Jabber" policy using assets owned by Riot Games. Riot Games does not endorse or sponsor this project.</p>
+    <p>내전 통계 isn't endorsed by Riot Games and doesn't reflect the views or opinions of Riot Games or anyone officially involved in producing or managing Riot Games properties. Riot Games, and all associated properties are trademarks or registered trademarks of Riot Games, Inc.</p>
+  </footer>
   <script src="rating.js"></script>
   <script src="app.js"></script>
 </body>
