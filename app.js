@@ -254,7 +254,8 @@ function matchDetail(id) {
 }
 
 // ---------- 인원 목록 ----------
-let sortKey = 'games', minGames = 1;
+let sortKey = 'games', minGames = 1, boardView = 'stats';
+const LANE_MIN = 3; // 포지션별 승률: 이보다 적은 판은 흐리게, 정렬에서 뒤로
 
 // 정렬 키 → [헤더, 값]. 동점이면 판 수, 승률 순.
 const COLS = {
@@ -278,8 +279,28 @@ function playerStats() {
   });
 }
 
+// 포지션별 승률. 라인은 과거 기록은 수기, 상세 기록은 수기 라인이 없으면 자동 추정.
+function laneTable(list) {
+  const key = sortKey.startsWith('lane:') ? sortKey.slice(5) : null;
+  const of = (s, l) => s.gs.filter(x => x.lane === l);
+  const val = (s, l) => { const g = of(s, l); return g.length >= LANE_MIN ? wins(g) / g.length : -1 + g.length / 1e3; };
+  const rows = [...list].sort((a, b) => (key ? val(b, key) - val(a, key) : 0) || b.games - a.games);
+  const cell = (s, l) => {
+    const g = of(s, l);
+    if (!g.length) return `<td class="r${key === l ? ' sorted' : ''}"><span class="muted">-</span></td>`;
+    const r = wins(g) / g.length;
+    return `<td class="r${key === l ? ' sorted' : ''}${g.length < LANE_MIN ? ' few' : ''}"><b class="${r >= .5 ? 'up' : ''}">${pct(r)}</b><div class="muted small">${g.length}판</div></td>`;
+  };
+  const th = l => `<th class="r" ${key === l ? 'aria-sort="descending"' : ''}><button class="sortbtn" data-k="lane:${l}">${l}</button></th>`;
+  return `<table class="lanetable">
+    <thead><tr><th class="sticky">인원</th><th class="r opt">판</th>${LANES.map(th).join('')}</tr></thead>
+    <tbody>${rows.map(s => `<tr class="${s.games < MIN_STABLE ? 'dim' : ''}"><td class="sticky">${rid(s.id)}</td><td class="r opt">${s.games}</td>${LANES.map(l => cell(s, l)).join('')}</tr>`).join('')}</tbody></table>`;
+}
+
 function boardTable() {
-  const rows = playerStats().filter(s => s.games >= minGames)
+  const list = playerStats().filter(s => s.games >= minGames);
+  if (boardView === 'lanes') return laneTable(list);
+  const rows = list
     .sort((a, b) => COLS[sortKey][1](b) - COLS[sortKey][1](a) || b.games - a.games || b.rate - a.rate);
   // opt: 좁은 화면에서 숨기는 열. 인원·판·승률만 남는다.
   const th = (k, cls = 'r') => `<th class="${cls}" ${sortKey === k ? 'aria-sort="descending"' : ''}><button class="sortbtn" data-k="${k}">${COLS[k][0]}</button></th>`;
@@ -304,17 +325,22 @@ function playerList() {
   const stat = (k, v, d = '') => `<div class="card"><div class="k">${k}</div><div class="v num">${v}</div>${d ? `<div class="d">${d}</div>` : ''}</div>`;
   return `
     ${pageHead(`인원 <span class="small">${pg.size}명</span>`, `판 수 순 · 과거 기록 포함 ${games.length}판 기준`,
-      `<label class="muted small">최소 판 수 <select id="min">${[1, 3, 5].map(opt).join('')}</select></label>`)}
+      `<div class="seg" role="group" aria-label="보기">${[['stats', '기록'], ['lanes', '포지션별 승률']].map(([v, t]) => `<button data-board="${v}" aria-pressed="${boardView === v}">${t}</button>`).join('')}</div>
+      <label class="muted small">최소 판 수 <select id="min">${[1, 3, 5].map(opt).join('')}</select></label>`)}
     <div class="stats">
       ${stat('인원', `${pg.size}명`, `${MIN_STABLE}판 이상 ${[...pg.values()].filter(gs => gs.length >= MIN_STABLE).length}명`)}
       ${stat('경기', `${games.length}판`, `상세 기록 ${matches.length}판`)}
       ${stat('마지막 경기', esc(games.at(-1)?.['날짜'] ?? '-'))}
     </div>
     <div class="scroll" id="board">${boardTable()}</div>
-    <p class="muted small">${MIN_STABLE}판 미만은 흐리게 표시합니다. 판 수가 적으면 승률이 크게 흔들립니다. 머리글을 누르면 정렬합니다. 좁은 화면에서는 핵심 열만 보이고, 나머지는 인원 상세에 있습니다.</p>`;
+    <p class="muted small">${boardView === 'lanes'
+      ? `포지션별로 ${LANE_MIN}판 미만은 흐리게 표시하고 정렬에서 뒤로 보냅니다. 라인은 과거 기록은 수기 기록, 최근 상세 기록은 자동 추정입니다.`
+      : `${MIN_STABLE}판 미만은 흐리게 표시합니다. 판 수가 적으면 승률이 크게 흔들립니다. 좁은 화면에서는 핵심 열만 보이고, 나머지는 인원 상세에 있습니다.`} 머리글을 누르면 정렬합니다.</p>`;
 }
 
 app.addEventListener('click', e => {
+  const v = e.target.closest('[data-board]')?.dataset.board;
+  if (v) { boardView = v; sortKey = 'games'; app.innerHTML = playerList(); document.querySelector(`[data-board="${v}"]`)?.focus(); return; }
   const k = e.target.closest('#board [data-k]')?.dataset.k;
   if (k) { sortKey = k; document.getElementById('board').innerHTML = boardTable(); document.querySelector(`#board [data-k="${k}"]`)?.focus(); }
 });

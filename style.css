@@ -247,10 +247,17 @@ details > summary { cursor: pointer; color: var(--muted); margin: var(--s6) 0 va
 .wcell .bar { width: 72px; height: 8px; border-radius: 8px; background: color-mix(in srgb, var(--lose) 35%, transparent); }
 .wcell .bar > i { border-radius: 8px; }
 .wcell small { font-size: 11px; color: var(--muted); }
+.seg { display: inline-flex; border: 1px solid var(--line); border-radius: var(--r-btn); overflow: hidden; }
+.seg button { border: 0; background: var(--panel); padding: 0 var(--s3); height: 32px; cursor: pointer; color: var(--muted); font-weight: 600; }
+.seg button + button { border-left: 1px solid var(--line); }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.lanetable td.few > *, .lanetable td.few b.up { color: var(--muted); }
+.lanetable td b.up { color: var(--win); }
 @media (max-width: 720px) {
   .stats { grid-template-columns: 1fr 1fr; gap: var(--s2); }
   .stats .v { font-size: var(--fs-3); }
   #board .opt, #board .lanes { display: none; }
+  .page-head .tools { margin-left: 0; flex-wrap: wrap; }
   #board .sticky { position: static; }
 }
 
