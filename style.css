@@ -128,6 +128,7 @@ th .sortbtn { all: unset; cursor: pointer; display: inline-flex; gap: 3px; align
 th .sortbtn::after { content: "↕"; opacity: .45; font-size: 10px; }
 th[aria-sort] .sortbtn { color: var(--strong); }
 th[aria-sort] .sortbtn::after { content: "▼"; opacity: 1; color: var(--accent); }
+th[aria-sort="ascending"] .sortbtn::after { content: "▲"; }
 th .sortbtn:hover { color: var(--strong); }
 th .sortbtn:focus-visible { box-shadow: var(--focus); border-radius: 4px; }
 td.sorted { background-image: linear-gradient(color-mix(in srgb, var(--accent) 6%, transparent) 0 0); }

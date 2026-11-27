@@ -254,13 +254,16 @@ function matchDetail(id) {
 }
 
 // ---------- 인원 목록 ----------
-let sortKey = 'games', minGames = 1, boardView = 'stats';
+let sortKey = 'games', sortDir = 'desc', minGames = 1, boardView = 'stats';
+// 같은 머리글을 다시 누르면 오름차순 ↔ 내림차순, 다른 머리글은 오름차순부터.
+const ariaSort = k => sortKey === k ? `aria-sort="${sortDir === 'asc' ? 'ascending' : 'descending'}"` : '';
+const dirSign = () => sortDir === 'asc' ? -1 : 1;
 const LANE_MIN = 3; // 포지션별 승률: 이보다 적은 판은 흐리게, 정렬에서 뒤로
 
 // 정렬 키 → [헤더, 값]. 동점이면 판 수, 승률 순.
 const COLS = {
   games: ['판', s => s.games], rate: ['승률', s => s.rate], kda: ['KDA', s => s.kda],
-  kp: ['킬 관여', s => s.kp ?? -1], cspm: ['분당 CS', s => s.cspm ?? -1], dmg: ['피해 비중', s => s.dmg ?? -1],
+  kp: ['킬 관여', s => s.kp], cspm: ['분당 CS', s => s.cspm], dmg: ['피해 비중', s => s.dmg],
 };
 
 const laneCounts = gs => LANES.map(l => [l, gs.filter(x => x.lane === l).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
@@ -270,7 +273,7 @@ function playerStats() {
   return [...pg].map(([id, gs]) => {
     const rs = players.filter(r => r['인원'] === id), n = rs.length;
     return {
-      id, rows: rs, gs, games: gs.length, rate: wins(gs) / gs.length, kda: n ? kdaNum(rs) ?? 99 : -1,
+      id, rows: rs, gs, games: gs.length, rate: wins(gs) / gs.length, kda: n ? kdaNum(rs) ?? 99 : null,
       avgKda: n ? ['킬', '데스', '어시'].map(k => (sum(rs, k) / n).toFixed(1)).join('/') : '',
       kp: avg(rs, '킬 관여'), cspm: avg(rs, '분당 CS'), dmg: avg(rs, '피해 비중'),
       lanes: laneCounts(gs).slice(0, 3).map(([l, c]) => `<span>${l} ${c}</span>`).join(''),
@@ -283,15 +286,21 @@ function playerStats() {
 function laneTable(list) {
   const key = sortKey.startsWith('lane:') ? sortKey.slice(5) : null;
   const of = (s, l) => s.gs.filter(x => x.lane === l);
-  const val = (s, l) => { const g = of(s, l); return g.length >= LANE_MIN ? wins(g) / g.length : -1 + g.length / 1e3; };
-  const rows = [...list].sort((a, b) => (key ? val(b, key) - val(a, key) : 0) || b.games - a.games);
+  const rate = (s, l) => { const g = of(s, l); return g.length >= LANE_MIN ? wins(g) / g.length : null; };
+  // 표본이 적은 칸은 방향과 상관없이 아래로
+  const byLane = (a, b) => {
+    const ra = rate(a, key), rb = rate(b, key);
+    if ((ra == null) !== (rb == null)) return ra == null ? 1 : -1;
+    return ra == null ? of(b, key).length - of(a, key).length : (rb - ra) * dirSign();
+  };
+  const rows = [...list].sort((a, b) => (key ? byLane(a, b) : 0) || b.games - a.games);
   const cell = (s, l) => {
     const g = of(s, l);
     if (!g.length) return `<td class="r${key === l ? ' sorted' : ''}"><span class="muted">-</span></td>`;
     const r = wins(g) / g.length;
     return `<td class="r${key === l ? ' sorted' : ''}${g.length < LANE_MIN ? ' few' : ''}"><b class="${r >= .5 ? 'up' : ''}">${pct(r)}</b><div class="muted small">${g.length}판</div></td>`;
   };
-  const th = l => `<th class="r" ${key === l ? 'aria-sort="descending"' : ''}><button class="sortbtn" data-k="lane:${l}">${l}</button></th>`;
+  const th = l => `<th class="r" ${ariaSort(`lane:${l}`)}><button class="sortbtn" data-k="lane:${l}">${l}</button></th>`;
   return `<table class="lanetable">
     <thead><tr><th class="sticky">인원</th><th class="r opt">판</th>${LANES.map(th).join('')}</tr></thead>
     <tbody>${rows.map(s => `<tr class="${s.games < MIN_STABLE ? 'dim' : ''}"><td class="sticky">${rid(s.id)}</td><td class="r opt">${s.games}</td>${LANES.map(l => cell(s, l)).join('')}</tr>`).join('')}</tbody></table>`;
@@ -301,9 +310,13 @@ function boardTable() {
   const list = playerStats().filter(s => s.games >= minGames);
   if (boardView === 'lanes') return laneTable(list);
   const rows = list
-    .sort((a, b) => COLS[sortKey][1](b) - COLS[sortKey][1](a) || b.games - a.games || b.rate - a.rate);
+    .sort((a, b) => {
+      const va = COLS[sortKey][1](a), vb = COLS[sortKey][1](b);
+      if ((va == null) !== (vb == null)) return va == null ? 1 : -1; // 값이 없는 사람은 방향과 상관없이 아래로
+      return (va == null ? 0 : (vb - va) * dirSign()) || b.games - a.games || b.rate - a.rate;
+    });
   // opt: 좁은 화면에서 숨기는 열. 인원·판·승률만 남는다.
-  const th = (k, cls = 'r') => `<th class="${cls}" ${sortKey === k ? 'aria-sort="descending"' : ''}><button class="sortbtn" data-k="${k}">${COLS[k][0]}</button></th>`;
+  const th = (k, cls = 'r') => `<th class="${cls}" ${ariaSort(k)}><button class="sortbtn" data-k="${k}">${COLS[k][0]}</button></th>`;
   const td = (k, cls, html) => `<td class="${cls}${sortKey === k ? ' sorted' : ''}">${html}</td>`;
   const body = rows.map(s => `<tr class="${s.games < MIN_STABLE ? 'dim' : ''}">
     <td class="sticky">${rid(s.id)}<div class="lanes">${s.lanes}</div></td>
@@ -340,9 +353,12 @@ function playerList() {
 
 app.addEventListener('click', e => {
   const v = e.target.closest('[data-board]')?.dataset.board;
-  if (v) { boardView = v; sortKey = 'games'; app.innerHTML = playerList(); document.querySelector(`[data-board="${v}"]`)?.focus(); return; }
+  if (v) { boardView = v; sortKey = 'games'; sortDir = 'desc'; app.innerHTML = playerList(); document.querySelector(`[data-board="${v}"]`)?.focus(); return; }
   const k = e.target.closest('#board [data-k]')?.dataset.k;
-  if (k) { sortKey = k; document.getElementById('board').innerHTML = boardTable(); document.querySelector(`#board [data-k="${k}"]`)?.focus(); }
+  if (k) {
+    if (k === sortKey) sortDir = sortDir === 'asc' ? 'desc' : 'asc';
+    else { sortKey = k; sortDir = 'asc'; }
+    document.getElementById('board').innerHTML = boardTable(); document.querySelector(`#board [data-k="${k}"]`)?.focus(); }
 });
 app.addEventListener('change', e => {
   if (e.target.id === 'min') { minGames = +e.target.value; document.getElementById('board').innerHTML = boardTable(); }
