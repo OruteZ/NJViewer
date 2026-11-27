@@ -4,7 +4,7 @@ const LANES = ['탑', '정글', '미드', '원딜', '서폿'];
 const MINUTES = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
 const MIN_STABLE = 3; // 이 판 수 미만은 리더보드에서 흐리게. 표본이 작으면 승률이 크게 흔들린다.
 const app = document.getElementById('app');
-let matches = [], players = [], historyRows = [], chart = null, icons = null, ratings = new Map(), rankNow = new Map(), rankPrev = new Map();
+let matches = [], players = [], historyRows = [], chart = null, icons = null, ratings = new Map();
 // 사람 단위. games: allGames(matches, history), pg: 인원 → [{ g, 승패, team, opp, lane }] (과거 기록 포함)
 let games = [], pg = new Map(), personOf = id => id;
 
@@ -32,36 +32,8 @@ const dayLabel = iso => { const d = new Date(`${iso}T00:00`); return `${d.getMon
 const formChips = (gs, n = 5) => `<span class="form" title="최근 ${Math.min(n, gs.length)}판 · 왼쪽이 오래된 판">${gs.slice(-n).map(x => x['승패'] === '승' ? '<b class="w">승</b>' : '<b class="l">패</b>').join('')}</span>`;
 let updatedAt = '';
 
-// rating.js의 rateAll 결과 표기: "A · 31.2", "배치 중 (6/10) · 12.3", 휴면이면 "(휴면)". 근거: docs/statistics/05-tier-cutoff.md §3
-function tierBadge(r) {
-  if (!r) return '<span class="muted">-</span>';
-  const tier = r.provisional
-    ? `<span class="place" title="배치 중: ${MIN_GAMES}판을 채우고 실력 구간(σ)이 충분히 좁아지면 티어 확정"><span class="bar"><i style="width:${Math.min(r.games / MIN_GAMES, 1) * 100}%"></i></span>${r.games < MIN_GAMES ? `배치 ${r.games}/${MIN_GAMES}` : '구간 넓음'}</span>`
-    : r.tier ? `<b class="tier" data-heat="${heatOf(r)}">${r.tier}</b>` : '';
-  return `${tier}${r.dormant ? ' <span class="muted small">(휴면)</span>' : ''} <span class="muted small num">${tier ? '· ' : ''}${r.score.toFixed(1)}</span>`;
-}
-
-// 티어 → 열 지도 단계(1이 최상). 3단계 티어는 1·3·5만 쓴다. 배치 중이면 색 없음.
-const HEAT = { S: 1, A: 2, B: 3, C: 4, D: 5, 상: 1, 중: 3, 하: 5 };
-const heatOf = r => r && !r.provisional && r.tier ? HEAT[r.tier] : '';
-const ranksOf = R => new Map([...R].sort((a, b) => b[1].score - a[1].score).map(([id], i) => [id, i + 1]));
-
-// 마지막 경기일 전 레이팅 순위와 비교한 변동.
-function rankChip(id) {
-  const now = rankNow.get(id), prev = rankPrev.get(id);
-  if (now == null) return '';
-  if (prev == null) return '<span class="chip new">NEW</span>';
-  const d = prev - now;
-  return d > 0 ? `<span class="chip up">▲ ${d}</span>` : d < 0 ? `<span class="chip down">▼ ${-d}</span>` : '<span class="chip same">–</span>';
-}
-
-// μ ± 2σ 구간을 전원 공통 축 위에 작게 그린다.
-function scoreRange(r) {
-  const all = [...ratings.values()];
-  const lo = Math.min(...all.map(x => x.mu - 2 * x.sigma)), hi = Math.max(...all.map(x => x.mu + 2 * x.sigma));
-  const x = v => `${((v - lo) / (hi - lo) * 100).toFixed(1)}%`;
-  return `<span class="ci" title="μ ± 2σ: ${(r.mu - 2 * r.sigma).toFixed(1)} ~ ${(r.mu + 2 * r.sigma).toFixed(1)}"><i style="left:${x(r.mu - 2 * r.sigma)};right:calc(100% - ${x(r.mu + 2 * r.sigma)})"></i><s style="left:${x(r.mu)}"></s></span>`;
-}
+// 레이팅·티어는 rating.js 안에서만 쓴다(팀 짜기). 사이트에는 티어, 순위, 점수를 보여주지 않는다.
+// 근거: docs/design/README.md §1
 
 function winCell(rows) {
   const r = wins(rows) / rows.length;
@@ -282,11 +254,11 @@ function matchDetail(id) {
 }
 
 // ---------- 인원 목록 ----------
-let sortKey = 'score', minGames = 1;
+let sortKey = 'games', minGames = 1;
 
 // 정렬 키 → [헤더, 값]. 동점이면 판 수, 승률 순.
 const COLS = {
-  games: ['판', s => s.games], score: ['티어 · 점수', s => s.score], rate: ['승률', s => s.rate], kda: ['KDA', s => s.kda],
+  games: ['판', s => s.games], rate: ['승률', s => s.rate], kda: ['KDA', s => s.kda],
   kp: ['킬 관여', s => s.kp ?? -1], cspm: ['분당 CS', s => s.cspm ?? -1], dmg: ['피해 비중', s => s.dmg ?? -1],
 };
 
@@ -298,7 +270,6 @@ function playerStats() {
     const rs = players.filter(r => r['인원'] === id), n = rs.length;
     return {
       id, rows: rs, gs, games: gs.length, rate: wins(gs) / gs.length, kda: n ? kdaNum(rs) ?? 99 : -1,
-      rating: ratings.get(id), score: ratings.get(id)?.score ?? -Infinity,
       avgKda: n ? ['킬', '데스', '어시'].map(k => (sum(rs, k) / n).toFixed(1)).join('/') : '',
       kp: avg(rs, '킬 관여'), cspm: avg(rs, '분당 CS'), dmg: avg(rs, '피해 비중'),
       lanes: laneCounts(gs).slice(0, 3).map(([l, c]) => `<span>${l} ${c}</span>`).join(''),
@@ -310,39 +281,34 @@ function playerStats() {
 function boardTable() {
   const rows = playerStats().filter(s => s.games >= minGames)
     .sort((a, b) => COLS[sortKey][1](b) - COLS[sortKey][1](a) || b.games - a.games || b.rate - a.rate);
-  // opt: 좁은 화면에서 숨기는 열. 순위·인원·티어/점수·승률만 남는다.
+  // opt: 좁은 화면에서 숨기는 열. 인원·판·승률만 남는다.
   const th = (k, cls = 'r') => `<th class="${cls}" ${sortKey === k ? 'aria-sort="descending"' : ''}><button class="sortbtn" data-k="${k}">${COLS[k][0]}</button></th>`;
   const td = (k, cls, html) => `<td class="${cls}${sortKey === k ? ' sorted' : ''}">${html}</td>`;
-  const body = rows.map(s => { const tier = `${tierBadge(s.rating)}${s.rating ? scoreRange(s.rating) : ''}`; return `<tr class="${s.games < MIN_STABLE ? 'dim' : ''}" data-heat="${heatOf(s.rating)}">
-    <td class="r rk"><b>${rankNow.get(s.id) ?? '-'}</b><span class="opt">${rankChip(s.id)}</span></td>
-    <td class="sticky">${rid(s.id)}<div class="lanes">${s.lanes}</div><div class="m-tier">${tier}</div></td>
-    ${td('games', 'r opt', s.games)}
-    ${td('score', 'opt', tier)}
+  const body = rows.map(s => `<tr class="${s.games < MIN_STABLE ? 'dim' : ''}">
+    <td class="sticky">${rid(s.id)}<div class="lanes">${s.lanes}</div></td>
+    ${td('games', 'r', s.games)}
     ${td('rate', 'r', winCell(s.gs))}
     <td class="opt">${formChips(s.gs)}</td>
     ${td('kda', 'r opt', s.rows.length ? `<b>${kdaRatio(s.rows)}</b><div class="muted small">${s.avgKda}</div>` : '<span class="muted">-</span>')}
     ${td('kp', 'r opt', pct(s.kp))}
     ${td('cspm', 'r opt', s.cspm?.toFixed(1) ?? '-')}
     ${td('dmg', 'r opt', pct(s.dmg))}
-    <td class="opt"><span class="most">${s.most}</span></td></tr>`; }).join('');
+    <td class="opt"><span class="most">${s.most}</span></td></tr>`).join('');
   return `<table>
-    <thead><tr><th class="r">#<span class="opt"> · 변동</span></th><th class="sticky">인원</th>${th('games', 'r opt')}${th('score', 'opt')}${th('rate')}<th class="opt">최근 5판</th>${th('kda', 'r opt')}${th('kp', 'r opt')}${th('cspm', 'r opt')}${th('dmg', 'r opt')}
+    <thead><tr><th class="sticky">인원</th>${th('games')}${th('rate')}<th class="opt">최근 5판</th>${th('kda', 'r opt')}${th('kp', 'r opt')}${th('cspm', 'r opt')}${th('dmg', 'r opt')}
       <th class="opt">모스트</th></tr></thead><tbody>${body}</tbody></table>`;
 }
 
 function playerList() {
   const opt = n => `<option value="${n}" ${minGames === n ? 'selected' : ''}>${n}판</option>`;
-  const all = [...ratings.values()], fixed = all.filter(r => !r.provisional);
-  // 티어 경계: 확정 인원 중 각 티어의 최저 점수
-  const cuts = [...groupBy(fixed.filter(r => r.tier), 'tier')].map(([t, rs]) => [t, Math.min(...rs.map(r => r.score))]).sort((a, b) => b[1] - a[1]);
-  const stat = (k, v, d = '') => `<div class="card${k.startsWith('티어 경계') ? ' wide' : ''}"><div class="k">${k}</div><div class="v num">${v}</div>${d ? `<div class="d">${d}</div>` : ''}</div>`;
+  const stat = (k, v, d = '') => `<div class="card"><div class="k">${k}</div><div class="v num">${v}</div>${d ? `<div class="d">${d}</div>` : ''}</div>`;
   return `
-    ${pageHead(`인원 <span class="small">${pg.size}명</span>`, `레이팅 점수(μ − 3σ) 순 · 과거 기록 포함 ${games.length}판 기준`,
+    ${pageHead(`인원 <span class="small">${pg.size}명</span>`, `판 수 순 · 과거 기록 포함 ${games.length}판 기준`,
       `<label class="muted small">최소 판 수 <select id="min">${[1, 3, 5].map(opt).join('')}</select></label>`)}
     <div class="stats">
-      ${stat('티어 확정', `${fixed.length}명`, `배치 중 ${all.length - fixed.length}명 · ${MIN_GAMES}판부터 확정`)}
-      ${stat('티어 경계 <span class="small">— 각 티어의 최저 점수</span>', cuts.length ? cuts.map(([t, v]) => `<b class="tier" data-heat="${HEAT[t]}">${t}</b> ${v.toFixed(1)}`).join(' · ') : '-', cuts.length ? '' : '확정 인원이 적어 아직 없음')}
+      ${stat('인원', `${pg.size}명`, `${MIN_STABLE}판 이상 ${[...pg.values()].filter(gs => gs.length >= MIN_STABLE).length}명`)}
       ${stat('경기', `${games.length}판`, `상세 기록 ${matches.length}판`)}
+      ${stat('마지막 경기', esc(games.at(-1)?.['날짜'] ?? '-'))}
     </div>
     <div class="scroll" id="board">${boardTable()}</div>
     <p class="muted small">${MIN_STABLE}판 미만은 흐리게 표시합니다. 판 수가 적으면 승률이 크게 흔들립니다. 머리글을 누르면 정렬합니다. 좁은 화면에서는 핵심 열만 보이고, 나머지는 인원 상세에 있습니다.</p>`;
@@ -358,6 +324,7 @@ app.addEventListener('change', e => {
 
 // ---------- 인원 상세 ----------
 function playerDetail(id) {
+  if (!pg.has(id) && pg.has(personOf(id))) id = personOf(id); // 라이엇ID로 된 예전 링크
   const rs = players.filter(r => r['인원'] === id), gs = pg.get(id) ?? [];
   if (!gs.length) return '<p>인원을 찾을 수 없습니다.</p>';
   const n = gs.length;
@@ -409,23 +376,6 @@ function playerDetail(id) {
     </a>`;
   }).join('');
 
-  // μ ± 2σ 구간을 전원 공통 축 위에 그린다. 흐린 눈금은 다른 사람들의 μ.
-  const me = ratings.get(id), all = [...ratings.values()];
-  let range = '';
-  if (me) {
-    const lo = Math.min(...all.map(r => r.mu - 2 * r.sigma)), hi = Math.max(...all.map(r => r.mu + 2 * r.sigma));
-    const x = v => `${(v - lo) / (hi - lo) * 100}%`;
-    range = `<div class="card">
-      <h2>레이팅</h2>
-      <div class="row small" style="justify-content:space-between"><span class="muted">실력 추정 구간 (μ ± 2σ)</span>
-        <span class="num">${(me.mu - 2 * me.sigma).toFixed(1)} ~ ${(me.mu + 2 * me.sigma).toFixed(1)}</span></div>
-      <div class="range">${all.filter(r => r !== me).map(r => `<s style="left:${x(r.mu)}"></s>`).join('')}
-        <i style="left:${x(me.mu - 2 * me.sigma)};width:calc(${x(me.mu + 2 * me.sigma)} - ${x(me.mu - 2 * me.sigma)})"></i><b style="left:${x(me.mu)}"></b></div>
-      <div class="muted small" title="판이 쌓일수록 구간이 좁아집니다. 작은 눈금은 다른 인원의 μ입니다.">μ ${me.mu.toFixed(1)} · σ ${me.sigma.toFixed(1)} · 눈금은 다른 인원</div>
-      <div class="muted small" style="margin-top:12px">판별 점수 변화 (μ − 3σ)</div>
-      ${scoreSpark(id)}</div>`;
-  }
-
   const hasMvp = gs.some(x => x.g.lanes);
   return `
     <div class="card head">
@@ -433,14 +383,12 @@ function playerDetail(id) {
       <div><h1>${rid(id, false)}</h1>
         <div class="muted num">${n}판 · ${record(gs)}${rs.length ? ` · KDA ${kdaRatio(rs)}` : ''}${hasMvp ? ` · MVP ${mvp} · ACE ${ace}` : ''}</div>
         <div class="row small" style="margin-top:6px;gap:8px"><span class="muted">최근 10판</span>${formChips(gs, 10)}</div>
-        ${accounts.length ? `<div class="muted small">계정: ${accounts.map(a => esc(a)).join(', ')}</div>` : ''}
-        <div class="row" style="margin-top:6px;gap:8px">${rankNow.has(id) ? `<span class="small">레이팅 <b>${rankNow.get(id)}위</b> / ${rankNow.size}</span> ${rankChip(id)}` : ''} <span>${tierBadge(me)}</span></div></div>
+        ${accounts.length ? `<div class="muted small">계정: ${accounts.map(a => esc(a)).join(', ')}</div>` : ''}</div>
       <div class="rate"><div class="muted small">승률</div><b>${pct(wins(gs) / n)}</b></div>
     </div>
 
     <div class="cols">
     <aside class="aside">
-      ${range}
       <div class="card"><h2>라인</h2><div class="lanegrid">${lanes}</div></div>
       ${rs.length ? `<div class="card"><h2>챔피언 <span class="small">${mostChamp(rs).length}개</span></h2><ul class="clist">${champs}</ul></div>` : ''}
     </aside>
@@ -465,24 +413,6 @@ function playerDetail(id) {
     ${rs.length ? `<h2>최근 경기 <span class="small">— 상세 기록이 있는 판</span></h2>${recent}
     <p class="muted small">* 라인은 자동 추정값입니다.</p>` : ''}
     </div></div>`;
-}
-
-// 경기마다 그 직후의 점수. replay의 onGame은 갱신 직전 값을 주므로 한 판씩 밀고 마지막에 현재 값을 붙인다.
-function scoreSpark(id) {
-  const before = [];
-  replay(games, {}, (m, blue, red) => {
-    const k = [...m['블루 팀'].split(', '), ...m['레드 팀'].split(', ')].indexOf(id);
-    if (k >= 0) before.push([...blue, ...red][k]);
-  });
-  const pts = [...before.slice(1), ratings.get(id)].map(r => r.mu - Z * r.sigma);
-  const W = 284, H = 90, pad = 12, lo = Math.min(0, ...pts), hi = Math.max(1, ...pts);
-  const X = i => pad + i * (W - 2 * pad) / Math.max(pts.length - 1, 1), Y = v => H - 16 - (v - lo) / (hi - lo) * (H - 30);
-  const d = pts.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join('');
-  return `<svg class="spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="판별 점수 ${pts.map(v => v.toFixed(1)).join(', ')}">
-    <line class="gl" x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}"/>
-    <path class="ar" d="${d}L${X(pts.length - 1)},${Y(0)}L${X(0)},${Y(0)}Z"/><path class="ln" d="${d}"/>
-    ${pts.length > 40 ? '' : pts.map((v, i) => `<circle class="dt" cx="${X(i)}" cy="${Y(v)}" r="3"><title>${i + 1}판째 ${v.toFixed(1)}</title></circle>`).join('')}
-    <text x="${pad}" y="${H - 2}">1판</text><text x="${W - pad}" y="${H - 2}" text-anchor="end">${pts.length}판</text></svg>`;
 }
 
 // ---------- 팀 짜기 ----------
@@ -519,7 +449,7 @@ function teamCard(team, s) {
   const rows = team.map(({ id, lane }) => {
     const p = poolOf(id), pen = lanePenalty(p, lane);
     const note = pen === 0 ? '' : `<span class="tag ${pen === SUB_PENALTY ? 'sub' : 'off'}">${pen === SUB_PENALTY ? '부라인' : '선호 밖'}</span>`;
-    return `<tr><td>${esc(lane)}</td><td>${rid(id)} ${note}</td><td class="r muted small">μ ${p.mu.toFixed(1)}</td></tr>`;
+    return `<tr><td>${esc(lane)}</td><td>${rid(id)} ${note}</td></tr>`;
   }).join('');
   return `<div class="card team-card stripe side-${s === '블루' ? 'blue' : 'red'}"><h3>${sideTag(s)}</h3><table><tbody>${rows}</tbody></table></div>`;
 }
@@ -663,9 +593,7 @@ Promise.all([
   historyRows = h.map(x => ({ ...x, ...Object.fromEntries(HISTORY_IDS.map(k => [k, personOf(x[k])])) }));
   games = allGames(matches, historyRows);
   buildPersonGames();
-  ratings = rateAll(matches, { history: historyRows }); rankNow = ranksOf(ratings);
-  const lastDay = games.reduce((d, x) => x['날짜'] > d ? x['날짜'] : d, '');
-  rankPrev = ranksOf(rateAll(matches.filter(x => x['날짜'] < lastDay), { history: historyRows.filter(x => isoDate(x['날짜']) < lastDay) }));
+  ratings = rateAll(matches, { history: historyRows });
   updatedAt = m.reduce((t, x) => String(x['기록 시각'] ?? '') > t ? String(x['기록 시각']) : t, '');
   document.getElementById('updated').textContent = `데이터 갱신 ${updatedAt || '-'} · 전체 ${games.length}판(상세 기록 ${matches.length}판) · 챔피언·아이템 이미지는 Riot Data Dragon`;
   app.removeAttribute('aria-busy'); route(); addEventListener('hashchange', route); })
