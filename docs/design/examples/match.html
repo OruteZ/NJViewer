@@ -1,0 +1,165 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>경기 상세 — 예시</title>
+  <link rel="stylesheet" href="common.css">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4"></script>
+  <style>
+    .board { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 16px; text-align: center; }
+    .board .side { font-size: 15px; font-weight: 700; }
+    .board .big { font-size: 40px; font-weight: 800; font-variant-numeric: tabular-nums; letter-spacing: 1px; }
+    .board .big .lo { color: var(--muted); }
+    .badges { display: flex; gap: 6px; justify-content: center; flex-wrap: wrap; margin-top: 8px; }
+    .compare { display: grid; gap: 8px; margin-top: 14px; }
+    .compare .vs { grid-template-columns: 4.5em 1fr 5em 1fr 4.5em; }
+    .compare .vs .k { text-align: center; color: var(--muted); font-size: 12px; }
+    .compare .track.left { justify-content: flex-end; }
+    .lane { display: grid; grid-template-columns: 1fr 88px 1fr; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--line); }
+    .lane:last-child { border-bottom: 0; }
+    .p { display: flex; gap: 10px; align-items: center; min-width: 0; }
+    .p.side-red { flex-direction: row-reverse; text-align: right; }
+    .p .who { min-width: 0; flex: 1; }
+    .p .who > div:first-child { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    .p .bar { margin-top: 4px; }
+    .p.side-blue .bar > i { background: var(--blue); }
+    .p.side-red .bar > i { background: var(--red); margin-left: auto; }
+    .mid { text-align: center; }
+    .mid .ln { font-weight: 700; }
+    .bans { display: flex; gap: 4px; flex-wrap: wrap; }
+    @media (max-width: 720px) {
+      .board .big { font-size: 30px; }
+      .compare .vs { grid-template-columns: 3.5em 1fr 3.5em 1fr 3.5em; }
+      .lane { grid-template-columns: 1fr 56px 1fr; padding: 8px; gap: 6px; }
+      .p { gap: 6px; }
+      .p .ic.m { width: 26px; height: 26px; }
+      .mid .muted { display: none; }
+    }
+  </style>
+</head>
+<body>
+<main aria-busy="true"></main>
+<script src="common.js"></script>
+<script>
+// 블루 팀 골드 합 - 레드 팀 골드 합. 한 명이라도 값이 없으면 그 시점은 뺀다. (app.js와 같은 규칙)
+function goldDiff(rows) {
+  return MINUTES.map(t => rows.some(r => r[`${t}분 골드`] == null) ? null
+    : rows.reduce((s, r) => s + (r['진영'] === '블루' ? 1 : -1) * r[`${t}분 골드`], 0));
+}
+
+function drawGold(diff) {
+  const n = diff.findLastIndex(v => v != null) + 1;
+  const css = getComputedStyle(document.documentElement);
+  const c = k => css.getPropertyValue(k).trim();
+  new Chart(document.getElementById('gold'), {
+    type: 'line',
+    data: {
+      labels: MINUTES.slice(0, n).map(t => `${t}분`),
+      datasets: [{ data: diff.slice(0, n), borderColor: c('--muted'), borderWidth: 2, pointRadius: 3, tension: .3,
+        fill: { target: 'origin', above: c('--blue') + '55', below: c('--red') + '55' } }],
+    },
+    options: {
+      maintainAspectRatio: false,
+      plugins: { legend: { display: false }, tooltip: { callbacks: { label: x => `${x.raw >= 0 ? '블루' : '레드'} +${Math.abs(x.raw).toLocaleString()}` } } },
+      scales: {
+        x: { grid: { color: c('--line') }, ticks: { color: c('--muted') } },
+        y: { grid: { color: c('--line') }, ticks: { color: c('--muted'), maxTicksLimit: 6, callback: v => `${v > 0 ? '+' : ''}${v / 1000}k` } },
+      },
+    },
+  });
+}
+
+boot('', (matches, players) => {
+  const id = param('id') ?? String(matches.at(-1).game_id);
+  const m = matches.find(x => String(x.game_id) === id);
+  if (!m) return '<p>경기를 찾을 수 없습니다.</p>';
+  const rows = players.filter(r => String(r.game_id) === id);
+  const blue = rows.filter(r => r['진영'] === '블루').sort(byLane);
+  const red = rows.filter(r => r['진영'] === '레드').sort(byLane);
+  const blueWon = m['승리 진영'] === '블루';
+  const maxDmg = Math.max(...rows.map(r => r['챔피언 피해']));
+
+  const vs = (label, b, r, show = fmt) => {
+    const t = (b + r) || 1;
+    return `<div class="vs">
+      <b class="l blue num">${show(b)}</b>
+      <div class="track left"><span class="b" style="width:${b / t * 100}%"></span></div>
+      <div class="k">${label}</div>
+      <div class="track"><span class="r" style="width:${r / t * 100}%"></span></div>
+      <b class="red num">${show(r)}</b></div>`;
+  };
+
+  const player = (r, s) => `<div class="p side-${s}">
+    ${champ(r['챔피언'], 'm')}
+    <div class="who">
+      <div>${rid(r['라이엇ID'])}</div>
+      <div class="small muted num">${r['킬']}/${r['데스']}/${r['어시']} · CS ${r['CS']} · ${fmt(r['챔피언 피해'])}</div>
+      <div class="bar"><i style="width:${r['챔피언 피해'] / maxDmg * 100}%"></i></div>
+    </div></div>`;
+
+  const lanes = blue.map((b, i) => {
+    const r = red[i], d = b['15분 골드차'];
+    const lead = d == null ? '<span class="muted">-</span>'
+      : `<span class="num small ${d >= 0 ? 'blue' : 'red'}">${d >= 0 ? '◀ ' : ''}${Math.abs(d).toLocaleString()}${d < 0 ? ' ▶' : ''}</span>`;
+    return `<div class="lane">${player(b, 'blue')}
+      <div class="mid"><div class="ln">${laneLabel(b)}</div><div class="muted small">15분 골드차</div>${lead}</div>
+      ${player(r, 'red')}</div>`;
+  }).join('');
+
+  const detail = [...blue, ...red].map(r => `<tr>
+    <td class="sticky">${champ(r['챔피언'], 's')} ${rid(r['라이엇ID'])}</td>
+    <td>${sideTag(r['진영'])}</td><td>${laneLabel(r)}</td>
+    <td class="r">${r['킬']}/${r['데스']}/${r['어시']}</td><td class="r">${kdaRatio([r])}</td>
+    <td class="r">${r['CS']}</td><td class="r">${r['분당 CS']}</td><td class="r">${fmt(r['골드'])}</td>
+    <td class="r">${fmt(r['챔피언 피해'])}</td><td class="r">${pct(r['피해 비중'])}</td><td class="r">${pct(r['킬 관여'])}</td>
+    <td class="r">${r['시야 점수']}</td><td class="r">${r['제어 와드']}</td><td class="r">${r['레벨']}</td>
+    <td>${items(r['아이템'])}</td></tr>`).join('');
+
+  const first = (label, s) => s ? `<span class="tag ${s === '블루' ? 'blue' : 'red'}">${label} · ${esc(s)}</span>` : '';
+  const bans = s => String(m[`${s} 밴`] ?? '').split(', ').filter(Boolean).map(c => champ(c, 'ban')).join('');
+
+  setTimeout(() => drawGold(goldDiff(rows)));
+  return `
+    <div class="muted small" style="margin-bottom:8px">${esc(m['날짜'])} ${esc(m['시작 시각'])} · <span class="num">${m['게임 시간(분)']}분</span> · 패치 ${m['패치']}</div>
+    <div class="card">
+      <div class="board">
+        <div class="side blue">블루 ${blueWon ? '<span class="tag win">승</span>' : '<span class="tag lose">패</span>'}</div>
+        <div class="big"><span class="${blueWon ? 'blue' : 'lo'}">${m['블루 킬']}</span> : <span class="${blueWon ? 'lo' : 'red'}">${m['레드 킬']}</span></div>
+        <div class="side red">${blueWon ? '<span class="tag lose">패</span>' : '<span class="tag win">승</span>'} 레드</div>
+      </div>
+      <div class="badges">${first('선취점', m['선취점'])}${first('첫 타워', m['첫 타워'])}</div>
+      <div class="compare">
+        ${vs('팀 골드', m['블루 골드'], m['레드 골드'], v => `${(v / 1000).toFixed(1)}k`)}
+        ${vs('타워', m['블루 타워'], m['레드 타워'])}
+        ${vs('용', m['블루 용'], m['레드 용'])}
+        ${vs('바론', m['블루 바론'], m['레드 바론'])}
+        ${vs('전령', m['블루 전령'], m['레드 전령'])}
+      </div>
+    </div>
+
+    <h2>팀 골드 격차 <span class="small">(위쪽이 블루 우세)</span></h2>
+    <div class="card" style="height:220px"><canvas id="gold"></canvas></div>
+
+    <h2>라인 맞대결</h2>
+    <div class="card" style="padding:0">${lanes}</div>
+
+    <h2>밴</h2>
+    <div class="grid2">
+      <div class="card row"><span class="tag blue">블루</span><div class="bans">${bans('블루')}</div></div>
+      <div class="card row"><span class="tag red">레드</span><div class="bans">${bans('레드')}</div></div>
+    </div>
+
+    <details>
+      <summary>상세 기록 펼치기</summary>
+      <div class="scroll"><table>
+        <thead><tr><th class="sticky">선수</th><th>진영</th><th>라인</th><th class="r">K/D/A</th><th class="r">KDA</th>
+          <th class="r">CS</th><th class="r">분당 CS</th><th class="r">골드</th><th class="r">피해량</th><th class="r">피해 비중</th>
+          <th class="r">킬 관여</th><th class="r">시야</th><th class="r">제어 와드</th><th class="r">레벨</th><th>아이템</th></tr></thead>
+        <tbody>${detail}</tbody></table></div>
+    </details>
+    <p class="muted small">* 라인은 자동 추정값입니다.</p>`;
+});
+</script>
+</body>
+</html>

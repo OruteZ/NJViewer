@@ -1,0 +1,74 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>경기 목록 — 예시</title>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .summary { display: flex; flex-wrap: wrap; gap: 24px 40px; align-items: center; }
+    .summary .v { font-size: 20px; font-weight: 700; }
+    .summary .side { flex: 1 1 260px; }
+    .match { display: grid; grid-template-columns: 110px 1fr 90px 1fr; gap: 16px; align-items: center; margin-bottom: 10px; padding: 12px 16px; }
+    .match:hover { background: var(--panel-2); text-decoration: none; }
+    .team { display: grid; gap: 3px; min-width: 0; }
+    .team div { display: flex; gap: 6px; align-items: center; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+    .team.redside div { flex-direction: row-reverse; text-align: right; }
+    .score { text-align: center; font-size: 22px; font-weight: 800; font-variant-numeric: tabular-nums; }
+    .score b { font-weight: 800; }
+    .score .lo { color: var(--muted); font-weight: 500; }
+    @media (max-width: 720px) {
+      .match { grid-template-columns: 1fr 1fr; }
+      .match .meta { grid-column: 1 / -1; display: flex; gap: 10px; }
+      .match .score { grid-column: 1 / -1; order: -1; }
+    }
+  </style>
+</head>
+<body>
+<main aria-busy="true"></main>
+<script src="common.js"></script>
+<script>
+boot('matches.html', (matches, players) => {
+  const blueWins = matches.filter(m => m['승리 진영'] === '블루').length;
+  const b = blueWins / matches.length;
+  const avgMin = avg(matches, '게임 시간(분)');
+
+  const team = (m, s) => players.filter(r => r.game_id === m.game_id && r['진영'] === s).sort(byLane)
+    .map(r => `<div>${champ(r['챔피언'])}<span>${rid(r['라이엇ID'], false)}</span></div>`).join('');
+
+  const cards = [...matches].reverse().map(m => {
+    const blueWon = m['승리 진영'] === '블루';
+    const [bk, rk] = [m['블루 킬'], m['레드 킬']];
+    return `<a class="card match stripe ${blueWon ? 'side-blue' : 'side-red'}" href="match.html?id=${m.game_id}">
+      <div class="meta small">
+        <div><b>${esc(m['날짜'].slice(5))}</b> ${esc(m['시작 시각'])}</div>
+        <div class="muted num">${Math.floor(m['게임 시간(분)'])}분 · ${m['패치']}</div>
+      </div>
+      <div class="team">${team(m, '블루')}</div>
+      <div class="score">
+        <span class="${blueWon ? 'blue' : 'lo'}">${bk}</span> <span class="muted">:</span> <span class="${blueWon ? 'lo' : 'red'}">${rk}</span>
+        <div class="small ${blueWon ? 'blue' : 'red'}" style="font-weight:600">${m['승리 진영']} 승리</div>
+      </div>
+      <div class="team redside">${team(m, '레드')}</div>
+    </a>`;
+  }).join('');
+
+  return `
+    <div class="card summary">
+      <div><div class="muted small">경기 수</div><div class="v num">${matches.length}판</div></div>
+      <div><div class="muted small">평균 게임 시간</div><div class="v num">${avgMin.toFixed(1)}분</div></div>
+      <div><div class="muted small">마지막 경기</div><div class="v num">${esc(matches.at(-1)['날짜'])}</div></div>
+      <div class="side">
+        <div class="muted small">진영 승률</div>
+        <div class="vs"><b class="l blue num">${pct(b)}</b>
+          <div class="track"><span class="b" style="width:${b * 100}%"></span><span class="r" style="flex:1"></span></div>
+          <b class="red num">${pct(1 - b)}</b></div>
+        <div class="muted small" style="text-align:center">블루 ${blueWins}승 · 레드 ${matches.length - blueWins}승</div>
+      </div>
+    </div>
+    <h2>경기 기록</h2>
+    ${cards}`;
+});
+</script>
+</body>
+</html>

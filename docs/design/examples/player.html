@@ -1,0 +1,116 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>인원 상세 — 예시</title>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .head { display: flex; gap: 16px; align-items: center; }
+    .head h1 { font-size: 24px; }
+    .head .rate { margin-left: auto; text-align: right; }
+    .head .rate b { font-size: 28px; font-variant-numeric: tabular-nums; }
+    .tile .d { font-size: 12px; }
+    .game { display: grid; grid-template-columns: 70px 40px 1fr 120px 1fr 150px; gap: 12px; align-items: center; padding: 10px 14px; margin-bottom: 6px; }
+    .game:hover { background: var(--panel-2); text-decoration: none; }
+    @media (max-width: 720px) {
+      .head { flex-wrap: wrap; }
+      .game { grid-template-columns: 56px 34px 1fr auto; }
+      .game .opp, .game .its { grid-column: 1 / -1; }
+    }
+  </style>
+</head>
+<body>
+<main aria-busy="true"></main>
+<script src="common.js"></script>
+<script>
+boot('', (matches, players) => {
+  const id = param('id') ?? [...groupBy(players, '라이엇ID')].sort((a, b) => b[1].length - a[1].length)[0][0];
+  const rs = players.filter(r => r['라이엇ID'] === id);
+  if (!rs.length) return '<p>인원을 찾을 수 없습니다.</p>';
+  const n = rs.length, w = wins(rs);
+
+  // 내전 평균 대비. ratio=true면 0~1 값이라 %p로 비교한다.
+  const kdaNum = rows => { const d = sum(rows, '데스'); return d ? (sum(rows, '킬') + sum(rows, '어시')) / d : null; };
+  const tile = (label, mine, all, { ratio = false, digits = 1 } = {}) => {
+    const show = v => v == null ? '-' : ratio ? pct(v) : v.toFixed(digits);
+    const diff = mine == null || all == null ? null : (mine - all) * (ratio ? 100 : 1);
+    const d = diff == null ? '' : `<span class="${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff).toFixed(1)}${ratio ? '%p' : ''}</span>`;
+    return `<div class="tile"><div class="k">${label}</div><div class="v">${show(mine)}</div>
+      <div class="d muted">평균 ${show(all)} ${d}</div></div>`;
+  };
+
+  const lanes = LANES.map(l => rs.filter(r => r['라인'] === l)).filter(x => x.length).map(lr => `<tr>
+    <td>${laneLabel(lr[0])}</td><td class="r">${lr.length}</td><td>${winBar(lr)}</td>
+    <td class="r">${kdaRatio(lr)}</td><td class="r">${signed(avg(lr, '15분 골드차'))}</td></tr>`).join('');
+
+  const champs = [...groupBy(rs, '챔피언')].sort((a, b) => b[1].length - a[1].length).map(([c, cr]) => `<tr>
+    <td>${champ(c)} ${esc(c)}</td><td class="r">${cr.length}</td><td>${winBar(cr)}</td><td class="r">${kdaRatio(cr)}</td></tr>`).join('');
+
+  // 같은 판의 다른 9명을 팀원/상대로 나눠, 그 판의 내 승패를 모은다.
+  const mate = new Map(), opp = new Map();
+  for (const me of rs) for (const o of players) {
+    if (o.game_id !== me.game_id || o['라이엇ID'] === id) continue;
+    const g = o['진영'] === me['진영'] ? mate : opp;
+    g.set(o['라이엇ID'], [...(g.get(o['라이엇ID']) ?? []), me]);
+  }
+  const rel = g => [...g].sort((a, b) => b[1].length - a[1].length || wins(b[1]) - wins(a[1])).map(([o, mine]) => `<tr>
+    <td class="sticky">${rid(o)}</td><td class="r">${mine.length}</td><td>${winBar(mine)}</td></tr>`).join('');
+
+  const recent = [...rs].reverse().map(r => {
+    const m = matches.find(x => x.game_id === r.game_id);
+    return `<a class="card game stripe ${r['승패'] === '승' ? 'win' : ''}" href="match.html?id=${r.game_id}">
+      <div class="small"><div>${resultTag(r['승패'])} <b>${esc(r['날짜'].slice(5))}</b></div>
+        <div class="muted num">${m ? Math.floor(m['게임 시간(분)']) + '분' : ''}</div></div>
+      ${champ(r['챔피언'], 'm')}
+      <div><div><b class="num">${r['킬']} / ${r['데스']} / ${r['어시']}</b></div>
+        <div class="small muted">${sideTag(r['진영'])} ${laneLabel(r)} · KDA ${kdaRatio([r])}</div></div>
+      <div class="small num">CS ${r['CS']} <span class="muted">(${r['분당 CS']})</span><br>킬관여 ${pct(r['킬 관여'])}</div>
+      <div class="opp small row" style="gap:6px"><span class="muted">vs</span>${champ(r['맞라이너 챔피언'], 's')}${rid(r['맞라이너'], false)}</div>
+      <div class="its">${items(r['아이템'])}</div>
+    </a>`;
+  }).join('');
+
+  const [name, tag] = id.split('#');
+  const top = [...groupBy(rs, '챔피언')].sort((a, b) => b[1].length - a[1].length)[0][0];
+  return `
+    <div class="card head">
+      ${champ(top, 'l')}
+      <div><h1>${esc(name)}<span class="id-tag">#${esc(tag ?? '')}</span></h1>
+        <div class="muted num">${n}판 · ${record(rs)} · KDA ${kdaRatio(rs)}</div></div>
+      <div class="rate"><div class="muted small">승률</div><b>${pct(w / n)}</b></div>
+    </div>
+
+    <h2>내전 평균과 비교</h2>
+    <div class="tiles">
+      ${tile('KDA', kdaNum(rs), kdaNum(players), { digits: 2 })}
+      ${tile('킬 관여', avg(rs, '킬 관여'), avg(players, '킬 관여'), { ratio: true })}
+      ${tile('분당 CS', avg(rs, '분당 CS'), avg(players, '분당 CS'))}
+      ${tile('피해 비중', avg(rs, '피해 비중'), avg(players, '피해 비중'), { ratio: true })}
+      ${tile('시야 점수', avg(rs, '시야 점수'), avg(players, '시야 점수'))}
+      ${tile('15분 골드차', avg(rs, '15분 골드차'), avg(players, '15분 골드차'), { digits: 0 })}
+    </div>
+
+    <div class="grid2">
+      <div><h2>라인</h2><div class="scroll"><table>
+        <thead><tr><th>라인</th><th class="r">판</th><th>승률</th><th class="r">KDA</th><th class="r">15분 골드차</th></tr></thead>
+        <tbody>${lanes}</tbody></table></div></div>
+      <div><h2>챔피언</h2><div class="scroll"><table>
+        <thead><tr><th>챔피언</th><th class="r">판</th><th>승률</th><th class="r">KDA</th></tr></thead>
+        <tbody>${champs}</tbody></table></div></div>
+    </div>
+
+    <div class="grid2">
+      <div><h2>팀원 궁합 <span class="small">— 같은 팀일 때 내 승률</span></h2><div class="scroll"><table>
+        <thead><tr><th class="sticky">팀원</th><th class="r">판</th><th>승률</th></tr></thead><tbody>${rel(mate)}</tbody></table></div></div>
+      <div><h2>상대 전적 <span class="small">— 상대 팀일 때 내 승률</span></h2><div class="scroll"><table>
+        <thead><tr><th class="sticky">상대</th><th class="r">판</th><th>승률</th></tr></thead><tbody>${rel(opp)}</tbody></table></div></div>
+    </div>
+
+    <h2>최근 경기</h2>
+    ${recent}
+    <p class="muted small">* 라인은 자동 추정값입니다.</p>`;
+});
+</script>
+</body>
+</html>

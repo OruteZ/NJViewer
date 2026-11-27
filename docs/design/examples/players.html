@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>인원 — 예시</title>
+  <link rel="stylesheet" href="common.css">
+  <style>
+    .controls { display: flex; gap: 12px; align-items: center; margin-bottom: 12px; }
+    select { background: var(--panel); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; font: inherit; }
+    .lanes { display: inline-flex; gap: 4px; }
+    .lanes span { background: var(--panel-2); border-radius: 4px; padding: 0 6px; font-size: 12px; }
+    .most { display: inline-flex; gap: 3px; }
+  </style>
+</head>
+<body>
+<main aria-busy="true"></main>
+<script src="common.js"></script>
+<script>
+const MIN_STABLE = 3; // 이 판 수 미만은 흐리게. 표본이 작으면 승률이 크게 흔들린다.
+let stats = [], sortKey = 'games', minGames = 1;
+
+// 정렬 키 → [헤더, 값]. 동점이면 판 수, 승률 순.
+const COLS = {
+  games: ['판', s => s.games], rate: ['승률', s => s.rate], kda: ['KDA', s => s.kda],
+  kp: ['킬 관여', s => s.kp], cspm: ['분당 CS', s => s.cspm], dmg: ['피해 비중', s => s.dmg],
+};
+
+function table() {
+  const rows = stats.filter(s => s.games >= minGames)
+    .sort((a, b) => COLS[sortKey][1](b) - COLS[sortKey][1](a) || b.games - a.games || b.rate - a.rate);
+  const th = k => `<th class="r sort" data-k="${k}">${COLS[k][0]}${sortKey === k ? ' ▼' : ''}</th>`;
+  const body = rows.map((s, i) => `<tr class="${s.games < MIN_STABLE ? 'dim' : ''}">
+    <td class="r muted">${i + 1}</td>
+    <td class="sticky">${rid(s.id)}</td>
+    <td class="r">${s.games}</td>
+    <td>${winBar(s.rows)}</td>
+    <td class="r"><b>${s.kdaText}</b> <span class="muted small">${s.avgKda}</span></td>
+    <td class="r">${pct(s.kp)}</td>
+    <td class="r">${s.cspm.toFixed(1)}</td>
+    <td class="r">${pct(s.dmg)}</td>
+    <td><span class="lanes">${s.lanes}</span></td>
+    <td><span class="most">${s.most}</span></td></tr>`).join('');
+  document.getElementById('board').innerHTML = `<table>
+    <thead><tr><th class="r">#</th><th class="sticky">라이엇 ID</th>${th('games')}
+      <th class="sort" data-k="rate">승률${sortKey === 'rate' ? ' ▼' : ''}</th>${th('kda')}${th('kp')}${th('cspm')}${th('dmg')}
+      <th>주 라인</th><th>모스트</th></tr></thead><tbody>${body}</tbody></table>`;
+}
+
+boot('players.html', (matches, players) => {
+  stats = [...groupBy(players, '라이엇ID')].map(([id, rs]) => {
+    const d = sum(rs, '데스'), n = rs.length;
+    return {
+      id, rows: rs, games: n, rate: wins(rs) / n,
+      kda: d ? (sum(rs, '킬') + sum(rs, '어시')) / d : 99, kdaText: kdaRatio(rs),
+      avgKda: ['킬', '데스', '어시'].map(k => (sum(rs, k) / n).toFixed(1)).join('/'),
+      kp: avg(rs, '킬 관여'), cspm: avg(rs, '분당 CS'), dmg: avg(rs, '피해 비중'),
+      lanes: LANES.map(l => [l, rs.filter(r => r['라인'] === l).length]).filter(x => x[1])
+        .sort((a, b) => b[1] - a[1]).map(([l, c]) => `<span>${l} ${c}</span>`).join(''),
+      most: [...groupBy(rs, '챔피언')].sort((a, b) => b[1].length - a[1].length).slice(0, 3)
+        .map(([c]) => champ(c)).join(''),
+    };
+  });
+  setTimeout(() => {
+    table();
+    document.getElementById('board').addEventListener('click', e => {
+      const k = e.target.closest('th[data-k]')?.dataset.k;
+      if (k) { sortKey = k; table(); }
+    });
+    document.getElementById('min').addEventListener('change', e => { minGames = +e.target.value; table(); });
+  });
+  return `
+    <div class="controls">
+      <h1 style="font-size:20px;margin-right:auto">인원 <span class="muted" style="font-weight:500">${stats.length}명</span></h1>
+      <label class="muted small">최소 판 수
+        <select id="min"><option value="1">1판</option><option value="3">3판</option><option value="5">5판</option></select></label>
+    </div>
+    <div class="scroll" id="board"></div>
+    <p class="muted small">${MIN_STABLE}판 미만은 흐리게 표시합니다. 판 수가 적으면 승률이 크게 흔들립니다. 헤더를 누르면 정렬합니다.</p>`;
+});
+</script>
+</body>
+</html>
