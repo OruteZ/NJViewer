@@ -13,7 +13,9 @@ import urllib.request
 SHEETS = {
     "matches": "https://docs.google.com/spreadsheets/d/e/2PACX-1vQUV89pVdk6aIXyXsh22pdXUniQIopkJ2VCitihtkznJrzBYL7bzs8kbBRjgQuFVGjn-iE5namIkyFG/pub?gid=337268505&single=true&output=csv",  # 경기
     "players": "https://docs.google.com/spreadsheets/d/e/2PACX-1vQUV89pVdk6aIXyXsh22pdXUniQIopkJ2VCitihtkznJrzBYL7bzs8kbBRjgQuFVGjn-iE5namIkyFG/pub?gid=67099655&single=true&output=csv",  # 선수
-    "history": "",  # 기록ID: 과거 기록을 이름표로 라이엇ID로 바꾼 탭 (docs/statistics/06-team-balance.md §8)
+    # 비워 둠: data/history.json은 과거 수기 기록 188판을 한 번 변환해 넣은 고정 파일이다(06 §8.3).
+    # 링크를 넣으면 매시 덮어쓴다 — 그 탭은 모든 칸이 라이엇ID나 '과거멤버N'이어야 통과한다.
+    "history": "",
 }
 
 OUT = pathlib.Path(__file__).parent / "data"
