@@ -2,6 +2,7 @@
 // OpenSkill(Weng-Lin) Plackett-Luce 모델을 2팀 내전용으로 옮겼다. openskill.js 기본값과 같은 결과(아래 assert).
 const MU = 25, SIGMA = 25 / 3, BETA = 25 / 6, KAPPA = 1e-4;
 const TAU = 25 / 300;          // 판마다 σ를 조금 키워 실력 변화를 따라가게 함 (openskill.py 기본값)
+const PRED_BETA = 25;         // 승률 예측의 판 내 흔들림. 내전은 운 요소가 커서 업데이트용 BETA(openskill 기본값)와 따로 둔다. 과거 188판 backtest(06 §8)
 const Z = 3;                   // 표시 점수 = μ − 3σ
 const MIN_GAMES = 10;          // 이보다 적으면 배치 중
 const SIGMA_FACTOR = 1.5;      // σ가 확정자 중앙값의 1.5배 넘으면 배치 중
@@ -51,30 +52,75 @@ function jenks(xs, k) {
 
 const median = xs => { const a = [...xs].sort((x, y) => x - y), m = a.length >> 1; return a.length % 2 ? a[m] : (a[m - 1] + a[m]) / 2; };
 const when = m => `${m['날짜']} ${m['시작 시각'].padStart(5, '0')}`;
+const TEAM_LANES = ['탑', '정글', '미드', '원딜', '서폿'];
 
-// 경기를 시간순으로 재생하며 레이팅을 갱신한다. seeds: { 라이엇ID: 초기 μ } (운영진 평가·솔랭 환산, 없으면 MU)
-// onGame(m, blue, red): 갱신 직전 레이팅으로 호출 — 온라인 검증용
-function replay(matches, seeds = {}, onGame) {
+// ── 과거 기록 (시트 '기록ID' 탭 → data/history.json, 근거: 06 §8) ──
+// 행: { 날짜: '26.01.10', '승리 탑'…'승리 서폿', '패배 탑'…'패배 서폿', MVP, ACE } — 값은 라이엇ID
+const isoDate = s => { const [y, m, d] = String(s).match(/\d+/g).map(Number); return `${y < 100 ? 2000 + y : y}-${String(m).padStart(2, '0')}-${String(d).padStart(2, '0')}`; };
+const idKey = id => String(id).toLowerCase().replace(/\s/g, ''); // 손으로 적은 ID의 대소문자·공백 차이 흡수
+
+// matches.json + history.json → 시간순 경기 목록(같은 경기는 하나로). history 경기에는 mvp/ace/라인 순서가 있다.
+// 과거 기록에 아직 없는 경기(최근 경기)는 matches.json에서 가져와 뒤에 붙인다.
+function allGames(matches, history = []) {
+  const canon = new Map(matches.flatMap(m => [...m['블루 팀'].split(', '), ...m['레드 팀'].split(', ')]).map(id => [idKey(id), id]));
+  const id = x => canon.get(idKey(x)) ?? String(x).trim();
+  const H = history.map(h => {
+    const W = TEAM_LANES.map(l => id(h[`승리 ${l}`])), L = TEAM_LANES.map(l => id(h[`패배 ${l}`]));
+    // 시작 시각 '' → 같은 날 안에서는 시트 순서 유지(안정 정렬), 같은 날 실제 시각 경기보다 앞
+    return { '날짜': isoDate(h['날짜']), '시작 시각': '', '블루 팀': W.join(', '), '레드 팀': L.join(', '), '승리 진영': '블루', mvp: id(h.MVP), ace: id(h.ACE), lanes: true };
+  });
+  const sides = m => { const b = m['블루 팀'].split(', ').sort().join(), r = m['레드 팀'].split(', ').sort().join(); return m['승리 진영'] === '블루' ? [b, r] : [r, b]; };
+  const used = new Set();
+  const extra = matches.filter(m => {
+    const [w, l] = sides(m);
+    const i = H.findIndex((h, j) => !used.has(j) && Math.abs(Date.parse(h['날짜']) - Date.parse(m['날짜'])) <= 864e5 && sides(h)[0] === w && sides(h)[1] === l);
+    if (i < 0) return true;
+    used.add(i); return false;
+  });
+  return [...H, ...extra].sort((a, b) => when(a).localeCompare(when(b)));
+}
+
+// MVP/ACE: 한 사람이 정한 주관 평가지만 과거 188판에서 승패만 쓴 레이팅보다 예측력이 높았다(06 §8).
+// 라인마다 MVP/ACE가 나오는 비율이 달라서(정글↑ 서폿↓) 라인 기대치 대비 초과분만 센다.
+const MVP_W = 80;   // 라인 기대치 대비 판당 초과 MVP/ACE 1회 = μ 80. 과거 188판 backtest(06 §8)
+const MVP_K = 5;    // 수축: 5판 치르기 전까지는 초과분의 절반 이하만 반영
+const skillOf = r => r.mu + MVP_W * (r.mv ?? 0) / ((r.mn ?? 0) + MVP_K);
+
+// 경기를 시간순으로 재생하며 레이팅을 갱신한다. seeds: { 라이엇ID: 초기 μ } (운영진 평가 등, 없으면 MU)
+// onGame(m, blue, red): 갱신 직전 실력(μ에 MVP/ACE 반영, σ)으로 호출 — 온라인 검증·추이 그래프용
+// games는 allGames()의 결과나 matches.json 그대로.
+function replay(games, seeds = {}, onGame) {
   const R = new Map();
-  const get = id => R.get(id) ?? { mu: seeds[id] ?? MU, sigma: SIGMA, games: 0 };
-  for (const m of [...matches].sort((a, b) => when(a).localeCompare(when(b)))) {
+  const get = id => R.get(id) ?? { mu: seeds[id] ?? MU, sigma: SIGMA, games: 0, mv: 0, mn: 0 };
+  const eff = id => { const r = get(id); return { ...r, mu: skillOf(r), wl: r.mu }; };
+  const lane = { mvp: [0, 0, 0, 0, 0], ace: [0, 0, 0, 0, 0], n: 0 };
+  const rate = (k, l) => (lane[k][l] + 1) / (lane.n + 5); // 사전값 0.2(5명 중 1명)
+  for (const m of [...games].sort((a, b) => when(a).localeCompare(when(b)))) {
     const blue = m['블루 팀'].split(', '), red = m['레드 팀'].split(', ');
-    onGame?.(m, blue.map(get), red.map(get));
+    onGame?.(m, blue.map(eff), red.map(eff));
     const order = m['승리 진영'] === '블루' ? [blue, red] : [red, blue];
     rateTeams(order.map(t => t.map(get)), TAU).forEach((team, i) => team.forEach((r, j) => {
-      const id = order[i][j];
-      R.set(id, { ...r, games: get(id).games + 1, last: m['날짜'] });
+      const id = order[i][j], o = get(id);
+      R.set(id, { ...o, ...r, games: o.games + 1, last: m['날짜'] });
     }));
+    if (m.lanes) { // 과거 기록: 팀 배열이 탑→서폿 순서
+      const tally = (t, k, who) => t.forEach((id, l) => { const r = R.get(id); r.mv += (id === who) - rate(k, l); r.mn++; });
+      tally(order[0], 'mvp', m.mvp); tally(order[1], 'ace', m.ace);
+      lane.mvp[order[0].indexOf(m.mvp)]++; lane.ace[order[1].indexOf(m.ace)]++; lane.n++;
+    }
   }
   return R;
 }
 
-// matches.json → Map(라이엇ID → { mu, sigma, score, games, last, provisional, dormant, tier })
-// score/tier는 화면 표시용. 팀 편성에는 mu, sigma를 쓴다(predictWin, buildTeams).
+// → Map(라이엇ID → { mu, sigma, wl, score, games, last, provisional, dormant, tier })
+// mu = 승패 레이팅(wl)에 MVP/ACE 초과분을 더한 실력 추정. 팀 편성은 mu, sigma(predictWin, buildTeams).
+// score/tier는 화면 표시용.
 // ponytail: 히스테리시스(승급/강등 버퍼)는 직전 티어를 저장해야 해서 생략. 티어가 자주 튀면 추가.
-function rateAll(matches, seeds = {}) {
-  const R = replay(matches, seeds);
-  const latest = matches.reduce((t, m) => Math.max(t, Date.parse(m['날짜'])), 0);
+function rateAll(matches, { history = [], seeds = {} } = {}) {
+  const games = allGames(matches, history);
+  const R = replay(games, seeds);
+  for (const r of R.values()) { r.wl = r.mu; r.mu = skillOf(r); }
+  const latest = games.reduce((t, m) => Math.max(t, Date.parse(m['날짜'])), 0);
   const all = [...R.values()];
   for (const r of all) {
     r.score = r.mu - Z * r.sigma;
@@ -93,10 +139,9 @@ function rateAll(matches, seeds = {}) {
 }
 
 // ── 팀 편성 (근거: docs/statistics/06-team-balance.md) ──
-const TEAM_LANES = ['탑', '정글', '미드', '원딜', '서폿'];
-// ponytail: 라인 감점은 μ 단위 고정 출발값. 판이 쌓이면 brier()로 조정, 더 쌓이면 라인별 레이팅으로 교체.
-const SUB_PENALTY = 1;   // 부라인 배정 시 μ 감점
-const OFF_PENALTY = 3;   // 선호하지 않은 라인 배정 시 μ 감점
+// ponytail: 라인 감점은 전체 μ에 고정값을 빼는 근사. 1인당 판 수가 라인별로도 충분해지면 라인별 레이팅으로 교체.
+const SUB_PENALTY = 2;   // 부라인 배정 시 μ 감점. 과거 188판에서 주라인 외 감점 2~5가 가장 나았다(06 §8)
+const OFF_PENALTY = 5;   // 선호하지 않은 라인 배정 시 μ 감점
 const BALANCE_EPS = 0.02; // 최적 |P − 0.5|에서 이만큼 안쪽 조합은 동급으로 보고 무작위 선택
 
 // 표준정규 CDF (Abramowitz-Stegun 7.1.26, 오차 < 1.5e-7)
@@ -109,13 +154,17 @@ function normCdf(x) {
 // A팀 승리 확률. a, b: [{mu, sigma}, ...]. TrueSkill 2팀 식: Φ(Δμ / √(nβ² + Σσ²)), n = 양 팀 총 인원
 function predictWin(a, b) {
   const all = [...a, ...b], sum = t => t.reduce((s, p) => s + p.mu, 0);
-  return normCdf((sum(a) - sum(b)) / Math.sqrt(all.length * BETA ** 2 + all.reduce((s, p) => s + p.sigma ** 2, 0)));
+  return normCdf((sum(a) - sum(b)) / Math.sqrt(all.length * PRED_BETA ** 2 + all.reduce((s, p) => s + p.sigma ** 2, 0)));
 }
 
 // 지금까지 경기를 매판 직전 레이팅으로 예측했을 때의 Brier 점수. 0.25 = 동전 던지기
-function brier(matches, seeds) {
-  let s = 0, n = 0;
-  replay(matches, seeds, (m, blue, red) => { s += (predictWin(blue, red) - (m['승리 진영'] === '블루' ? 1 : 0)) ** 2; n++; });
+// skip: 앞의 몇 판은 모두 초기값이라 점수에서 뺄 수 있다.
+function brier(matches, { history = [], seeds = {}, skip = 0 } = {}) {
+  let s = 0, n = 0, i = 0;
+  replay(allGames(matches, history), seeds, (m, blue, red) => {
+    if (i++ < skip) return;
+    s += (predictWin(blue, red) - (m['승리 진영'] === '블루' ? 1 : 0)) ** 2; n++;
+  });
   return n ? s / n : NaN;
 }
 
@@ -173,4 +222,11 @@ function buildTeams(pool, rng = Math.random) {
   console.assert(near(x1.mu, 28.67) && near(x1.sigma, 8.07) && near(x2.mu, 33.83) && near(x2.sigma, 5.06), 'openskill 승리팀', x1, x2);
   console.assert(near(y1.mu, 43.07) && near(y1.sigma, 2.42) && near(y2.mu, 23.15) && near(y2.sigma, 6.14), 'openskill 패배팀', y1, y2);
   console.assert(JSON.stringify(jenks([1, 2, 3, 10, 11, 12, 30], 3)) === '[0,3,6]', 'jenks');
+  // 과거 기록 병합: 같은 경기(날짜 하루 차, ID 대소문자·공백 차이)는 하나로, MVP는 실력이 오르고 ACE 없는 패배팀은 내려간다
+  const W = ['A#1', 'B#1', 'C#1', 'D#1', 'E#1'], L = ['F#1', 'G#1', 'H#1', 'I#1', 'J#1'];
+  const hist = [{ '날짜': '26.11.26', ...Object.fromEntries(TEAM_LANES.flatMap((l, i) => [[`승리 ${l}`, W[i].toLowerCase()], [`패배 ${l}`, ` ${L[i]}`]])), MVP: 'a#1', ACE: 'F#1' }];
+  const live = [{ '날짜': '2026-11-25', '시작 시각': '23:39', '블루 팀': L.join(', '), '레드 팀': W.join(', '), '승리 진영': '레드' }];
+  console.assert(allGames(live, hist).length === 1, 'allGames 중복 제거', allGames(live, hist));
+  const R = rateAll(live, { history: hist });
+  console.assert(R.get('A#1').mu > R.get('B#1').mu && R.get('F#1').mu > R.get('G#1').mu && R.size === 10, 'MVP/ACE 반영', [...R]);
 }

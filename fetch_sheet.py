@@ -13,6 +13,7 @@ import urllib.request
 SHEETS = {
     "matches": "https://docs.google.com/spreadsheets/d/e/2PACX-1vQUV89pVdk6aIXyXsh22pdXUniQIopkJ2VCitihtkznJrzBYL7bzs8kbBRjgQuFVGjn-iE5namIkyFG/pub?gid=337268505&single=true&output=csv",  # 경기
     "players": "https://docs.google.com/spreadsheets/d/e/2PACX-1vQUV89pVdk6aIXyXsh22pdXUniQIopkJ2VCitihtkznJrzBYL7bzs8kbBRjgQuFVGjn-iE5namIkyFG/pub?gid=67099655&single=true&output=csv",  # 선수
+    "history": "",  # 기록ID: 과거 기록을 이름표로 라이엇ID로 바꾼 탭 (docs/statistics/06-team-balance.md §8)
 }
 
 OUT = pathlib.Path(__file__).parent / "data"
@@ -37,6 +38,13 @@ def parse(text: str) -> list[dict]:
     return [{k: convert(v) for k, v in row.items() if k not in DROP} for row in csv.DictReader(io.StringIO(text))]
 
 
+def bad_history_cells(rows: list[dict]) -> list[str]:
+    """기록ID 탭에서 라이엇ID('#' 포함)나 '과거멤버N'이 아닌 칸의 위치. 실명이 새어 나가는 것을 막는다.
+    값은 돌려주지 않는다 — Actions 로그도 public이다."""
+    return [f"{i + 2}행 {k}" for i, r in enumerate(rows) for k, v in r.items()
+            if k != "날짜" and not (isinstance(v, str) and ("#" in v or v.startswith("과거멤버")))]
+
+
 def main():
     OUT.mkdir(exist_ok=True)
     for name, url in SHEETS.items():
@@ -45,11 +53,14 @@ def main():
             continue
         with urllib.request.urlopen(url) as res:
             rows = parse(res.read().decode("utf-8"))
+        if name == "history" and (bad := bad_history_cells(rows)):
+            raise SystemExit(f"history: 라이엇ID가 아닌 칸 {len(bad)}개 — 이름표에 없는 사람이 있습니다. 저장하지 않음. 위치: {', '.join(bad[:10])}")
         (OUT / f"{name}.json").write_text(json.dumps(rows, ensure_ascii=False, indent=1), encoding="utf-8")
         print(f"{name}: {len(rows)}줄 → data/{name}.json")
 
 
 assert parse("game_id,win,gold,name,이름\n7,1,1500.5,,홍길동\n") == [{"game_id": 7, "win": 1, "gold": 1500.5, "name": None}]
+assert bad_history_cells(parse("날짜,승리 탑,MVP,ACE\n26.01.10,a#KR1,과거멤버1,(미등록)\n26.01.11,홍길동,b#1,\n")) == ["2행 ACE", "3행 승리 탑", "3행 ACE"]
 
 if __name__ == "__main__":
     main()
