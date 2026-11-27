@@ -67,7 +67,7 @@ function allGames(matches, history = []) {
   const H = history.map(h => {
     const W = TEAM_LANES.map(l => id(h[`승리 ${l}`])), L = TEAM_LANES.map(l => id(h[`패배 ${l}`]));
     // 시작 시각 '' → 같은 날 안에서는 시트 순서 유지(안정 정렬), 같은 날 실제 시각 경기보다 앞
-    return { '날짜': isoDate(h['날짜']), '시작 시각': '', '블루 팀': W.join(', '), '레드 팀': L.join(', '), '승리 진영': '블루', mvp: id(h.MVP), ace: id(h.ACE), lanes: true };
+    return { '날짜': isoDate(h['날짜']), '시작 시각': '', '블루 팀': W.join(', '), '레드 팀': L.join(', '), '승리 진영': '블루', mvp: h.MVP ? id(h.MVP) : null, ace: h.ACE ? id(h.ACE) : null, lanes: true };
   });
   const sides = m => { const b = m['블루 팀'].split(', ').sort().join(), r = m['레드 팀'].split(', ').sort().join(); return m['승리 진영'] === '블루' ? [b, r] : [r, b]; };
   const used = new Set();
@@ -82,6 +82,7 @@ function allGames(matches, history = []) {
 
 // MVP/ACE: 한 사람이 정한 주관 평가지만 과거 188판에서 승패만 쓴 레이팅보다 예측력이 높았다(06 §8).
 // 라인마다 MVP/ACE가 나오는 비율이 달라서(정글↑ 서폿↓) 라인 기대치 대비 초과분만 센다.
+// 2026-11-28 이후 경기는 MVP/ACE를 기록하지 않기로 함 → MVP/ACE 칸이 빈 경기는 승패만 반영, 과거 초과분은 그대로 유지(06 §8.4).
 const MVP_W = 80;   // 라인 기대치 대비 판당 초과 MVP/ACE 1회 = μ 80. 과거 188판 backtest(06 §8)
 const MVP_K = 5;    // 수축: 5판 치르기 전까지는 초과분의 절반 이하만 반영
 const skillOf = r => r.mu + MVP_W * (r.mv ?? 0) / ((r.mn ?? 0) + MVP_K);
@@ -103,7 +104,7 @@ function replay(games, seeds = {}, onGame) {
       const id = order[i][j], o = get(id);
       R.set(id, { ...o, ...r, games: o.games + 1, last: m['날짜'] });
     }));
-    if (m.lanes) { // 과거 기록: 팀 배열이 탑→서폿 순서
+    if (m.mvp && m.ace) { // 과거 기록(MVP/ACE가 적힌 경기만): 팀 배열이 탑→서폿 순서
       const tally = (t, k, who) => t.forEach((id, l) => { const r = R.get(id); r.mv += (id === who) - rate(k, l); r.mn++; });
       tally(order[0], 'mvp', m.mvp); tally(order[1], 'ace', m.ace);
       lane.mvp[order[0].indexOf(m.mvp)]++; lane.ace[order[1].indexOf(m.ace)]++; lane.n++;
@@ -229,4 +230,7 @@ function buildTeams(pool, rng = Math.random) {
   console.assert(allGames(live, hist).length === 1, 'allGames 중복 제거', allGames(live, hist));
   const R = rateAll(live, { history: hist });
   console.assert(R.get('A#1').mu > R.get('B#1').mu && R.get('F#1').mu > R.get('G#1').mu && R.size === 10, 'MVP/ACE 반영', [...R]);
+  // MVP/ACE 칸이 빈 경기는 승패만 반영: 같은 팀 안에서 실력 차가 생기지 않는다
+  const R2 = rateAll([], { history: [{ ...hist[0], MVP: null, ACE: null }] });
+  console.assert(R2.get('a#1')?.mu === R2.get('b#1')?.mu && R2.size === 10 && !R2.has('null'), 'MVP/ACE 없는 경기', [...R2]);
 }

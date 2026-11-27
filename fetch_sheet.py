@@ -40,9 +40,11 @@ def parse(text: str) -> list[dict]:
 
 def bad_history_cells(rows: list[dict]) -> list[str]:
     """기록ID 탭에서 라이엇ID('#' 포함)나 '과거멤버N'이 아닌 칸의 위치. 실명이 새어 나가는 것을 막는다.
+    MVP/ACE는 2026-11-28 이후 기록하지 않으므로 빈 칸을 허용한다.
     값은 돌려주지 않는다 — Actions 로그도 public이다."""
     return [f"{i + 2}행 {k}" for i, r in enumerate(rows) for k, v in r.items()
-            if k != "날짜" and not (isinstance(v, str) and ("#" in v or v.startswith("과거멤버")))]
+            if k != "날짜" and not (k in ("MVP", "ACE") and v is None)
+            and not (isinstance(v, str) and ("#" in v or v.startswith("과거멤버")))]
 
 
 def main():
@@ -60,7 +62,6 @@ def main():
 
 
 assert parse("game_id,win,gold,name,이름\n7,1,1500.5,,홍길동\n") == [{"game_id": 7, "win": 1, "gold": 1500.5, "name": None}]
-assert bad_history_cells(parse("날짜,승리 탑,MVP,ACE\n26.01.10,a#KR1,과거멤버1,(미등록)\n26.01.11,홍길동,b#1,\n")) == ["2행 ACE", "3행 승리 탑", "3행 ACE"]
-
+assert bad_history_cells(parse("날짜,승리 탑,MVP,ACE\n26.01.10,a#KR1,과거멤버1,(미등록)\n26.01.11,홍길동,b#1,\n26.11.30,c#1,,\n26.11.30,,,\n")) == ["2행 ACE", "3행 승리 탑", "5행 승리 탑"]
 if __name__ == "__main__":
     main()
