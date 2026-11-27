@@ -276,8 +276,8 @@ function playerStats() {
       id, rows: rs, gs, games: gs.length, rate: wins(gs) / gs.length, kda: n ? kdaNum(rs) ?? 99 : null,
       avgKda: n ? ['킬', '데스', '어시'].map(k => (sum(rs, k) / n).toFixed(1)).join('/') : '',
       kp: avg(rs, '킬 관여'), cspm: avg(rs, '분당 CS'), dmg: avg(rs, '피해 비중'),
-      lanes: laneCounts(gs).slice(0, 3).map(([l, c]) => `<span>${l} ${c}</span>`).join(''),
-      most: mostChamp(rs).slice(0, 3).map(([c]) => champ(c)).join(''),
+      lanes: laneCounts(gs).slice(0, 3), // [[라인, 판 수], ...]
+      most: mostChamp(rs).slice(0, 3).map(([c]) => c), // 챔피언 이름
     };
   });
 }
@@ -319,7 +319,7 @@ function boardTable() {
   const th = (k, cls = 'r') => `<th class="${cls}" ${ariaSort(k)}><button class="sortbtn" data-k="${k}">${COLS[k][0]}</button></th>`;
   const td = (k, cls, html) => `<td class="${cls}${sortKey === k ? ' sorted' : ''}">${html}</td>`;
   const body = rows.map(s => `<tr class="${s.games < MIN_STABLE ? 'dim' : ''}">
-    <td class="sticky">${rid(s.id)}<div class="lanes">${s.lanes}</div></td>
+    <td class="sticky">${rid(s.id)}<div class="lanes">${s.lanes.map(([l, c]) => `<span>${l} ${c}</span>`).join('')}</div></td>
     ${td('games', 'r', s.games)}
     ${td('rate', 'r', winCell(s.gs))}
     <td class="opt">${formChips(s.gs)}</td>
@@ -327,7 +327,7 @@ function boardTable() {
     ${td('kp', 'r opt', pct(s.kp))}
     ${td('cspm', 'r opt', s.cspm?.toFixed(1) ?? '-')}
     ${td('dmg', 'r opt', pct(s.dmg))}
-    <td class="opt"><span class="most">${s.most}</span></td></tr>`).join('');
+    <td class="opt"><span class="most">${s.most.map(c => champ(c)).join('')}</span></td></tr>`).join('');
   return `<table>
     <thead><tr><th class="sticky">인원</th>${th('games')}${th('rate')}<th class="opt">최근 5판</th>${th('kda', 'r opt')}${th('kp', 'r opt')}${th('cspm', 'r opt')}${th('dmg', 'r opt')}
       <th class="opt">모스트</th></tr></thead><tbody>${body}</tbody></table>`;
