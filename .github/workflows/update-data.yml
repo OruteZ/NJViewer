@@ -1,0 +1,35 @@
+# 구글 시트 → data/*.json 자동 갱신. 바뀐 게 있을 때만 커밋하고 Pages를 다시 빌드한다.
+# 수동 실행: 저장소 Actions 탭 → "데이터 갱신" → Run workflow
+name: 데이터 갱신
+
+on:
+  schedule:
+    - cron: "17 * * * *"   # 매시 17분 (UTC). GitHub 사정으로 몇 분~수십 분 늦을 수 있다.
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  pages: write
+
+concurrency: update-data
+
+jobs:
+  update:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - run: python3 fetch_sheet.py
+
+      - name: 바뀌었으면 커밋하고 Pages 다시 빌드
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git add data
+          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "데이터 갱신 $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')"
+          git push
+          # GITHUB_TOKEN으로 한 푸시는 Pages 빌드를 안 띄울 수 있어서 직접 요청한다.
+          gh api -X POST "repos/${{ github.repository }}/pages/builds"
