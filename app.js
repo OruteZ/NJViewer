@@ -4,7 +4,7 @@ const LANES = ['탑', '정글', '미드', '원딜', '서폿'];
 const MINUTES = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
 const MIN_STABLE = 3; // 이 판 수 미만은 리더보드에서 흐리게. 표본이 작으면 승률이 크게 흔들린다.
 const app = document.getElementById('app');
-let matches = [], players = [], chart = null, icons = null, ratings = new Map();
+let matches = [], players = [], chart = null, icons = null, ratings = new Map(), rankNow = new Map(), rankPrev = new Map();
 
 // ---------- 공용 헬퍼 ----------
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
@@ -26,8 +26,35 @@ const mostChamp = rows => [...groupBy(rows, '챔피언')].sort((a, b) => b[1].le
 // rating.js의 rateAll 결과 표기: "A · 31.2", "배치 중 (6/10) · 12.3", 휴면이면 "(휴면)". 근거: docs/statistics/05-tier-cutoff.md §3
 function tierBadge(r) {
   if (!r) return '<span class="muted">-</span>';
-  const tier = r.provisional ? `<span class="muted">배치 중 (${r.games}/${MIN_GAMES})</span>` : r.tier ? `<b class="tier">${r.tier}</b>` : '';
+  const tier = r.provisional ? `<span class="muted">배치 중 (${r.games}/${MIN_GAMES})</span>` : r.tier ? `<b class="tier" data-heat="${heatOf(r)}">${r.tier}</b>` : '';
   return `${tier}${r.dormant ? ' <span class="muted small">(휴면)</span>' : ''} <span class="muted small num">${tier ? '· ' : ''}${r.score.toFixed(1)}</span>`;
+}
+
+// 티어 → 열 지도 단계(1이 최상). 3단계 티어는 1·3·5만 쓴다. 배치 중이면 색 없음.
+const HEAT = { S: 1, A: 2, B: 3, C: 4, D: 5, 상: 1, 중: 3, 하: 5 };
+const heatOf = r => r && !r.provisional && r.tier ? HEAT[r.tier] : '';
+const ranksOf = R => new Map([...R].sort((a, b) => b[1].score - a[1].score).map(([id], i) => [id, i + 1]));
+
+// 마지막 경기일 전 레이팅 순위와 비교한 변동.
+function rankChip(id) {
+  const now = rankNow.get(id), prev = rankPrev.get(id);
+  if (now == null) return '';
+  if (prev == null) return '<span class="chip new">NEW</span>';
+  const d = prev - now;
+  return d > 0 ? `<span class="chip up">▲ ${d}</span>` : d < 0 ? `<span class="chip down">▼ ${-d}</span>` : '<span class="chip same">–</span>';
+}
+
+// μ ± 2σ 구간을 전원 공통 축 위에 작게 그린다.
+function scoreRange(r) {
+  const all = [...ratings.values()];
+  const lo = Math.min(...all.map(x => x.mu - 2 * x.sigma)), hi = Math.max(...all.map(x => x.mu + 2 * x.sigma));
+  const x = v => `${((v - lo) / (hi - lo) * 100).toFixed(1)}%`;
+  return `<span class="ci" title="μ ± 2σ: ${(r.mu - 2 * r.sigma).toFixed(1)} ~ ${(r.mu + 2 * r.sigma).toFixed(1)}"><i style="left:${x(r.mu - 2 * r.sigma)};right:calc(100% - ${x(r.mu + 2 * r.sigma)})"></i><s style="left:${x(r.mu)}"></s></span>`;
+}
+
+function winCell(rows) {
+  const r = wins(rows) / rows.length;
+  return `<span class="wcell num"><b>${pct(r)}</b><span class="bar"><i style="width:${r * 100}%"></i></span><small>${record(rows)}</small></span>`;
 }
 
 function groupBy(rows, key) {
@@ -238,7 +265,7 @@ function matchDetail(id) {
 }
 
 // ---------- 인원 목록 ----------
-let sortKey = 'games', minGames = 1;
+let sortKey = 'score', minGames = 1;
 
 // 정렬 키 → [헤더, 값]. 동점이면 판 수, 승률 순.
 const COLS = {
@@ -265,21 +292,21 @@ function boardTable() {
   const rows = playerStats().filter(s => s.games >= minGames)
     .sort((a, b) => COLS[sortKey][1](b) - COLS[sortKey][1](a) || b.games - a.games || b.rate - a.rate);
   const th = (k, cls = 'r') => `<th class="${cls} sort" data-k="${k}">${COLS[k][0]}${sortKey === k ? ' ▼' : ''}</th>`;
-  const body = rows.map((s, i) => `<tr class="${s.games < MIN_STABLE ? 'dim' : ''}">
-    <td class="r muted">${i + 1}</td>
-    <td class="sticky">${rid(s.id)}</td>
+  const body = rows.map(s => `<tr class="${s.games < MIN_STABLE ? 'dim' : ''}" data-heat="${heatOf(s.rating)}">
+    <td class="r"><b>${rankNow.get(s.id) ?? '-'}</b></td>
+    <td>${rankChip(s.id)}</td>
+    <td class="sticky">${rid(s.id)}<div class="lanes">${s.lanes}</div></td>
     <td class="r">${s.games}</td>
-    <td>${tierBadge(s.rating)}</td>
-    <td>${winBar(s.rows)}</td>
-    <td class="r"><b>${kdaRatio(s.rows)}</b> <span class="muted small">${s.avgKda}</span></td>
+    <td>${tierBadge(s.rating)}${s.rating ? scoreRange(s.rating) : ''}</td>
+    <td class="r">${winCell(s.rows)}</td>
+    <td class="r"><b>${kdaRatio(s.rows)}</b><div class="muted small">${s.avgKda}</div></td>
     <td class="r">${pct(s.kp)}</td>
     <td class="r">${s.cspm.toFixed(1)}</td>
     <td class="r">${pct(s.dmg)}</td>
-    <td><span class="lanes">${s.lanes}</span></td>
     <td><span class="most">${s.most}</span></td></tr>`).join('');
   return `<table>
-    <thead><tr><th class="r">#</th><th class="sticky">라이엇 ID</th>${th('games')}${th('score', '')}${th('rate', '')}${th('kda')}${th('kp')}${th('cspm')}${th('dmg')}
-      <th>주 라인</th><th>모스트</th></tr></thead><tbody>${body}</tbody></table>`;
+    <thead><tr><th class="r">#</th><th>변동</th><th class="sticky">라이엇 ID</th>${th('games')}${th('score', '')}${th('rate')}${th('kda')}${th('kp')}${th('cspm')}${th('dmg')}
+      <th>모스트</th></tr></thead><tbody>${body}</tbody></table>`;
 }
 
 function playerList() {
@@ -316,12 +343,19 @@ function playerDetail(id) {
       <div class="d muted">평균 ${show(all)} ${d}</div></div>`;
   };
 
-  const lanes = LANES.map(l => rs.filter(r => r['라인'] === l)).filter(x => x.length).map(lr => `<tr>
-    <td>${laneLabel(lr[0])}</td><td class="r">${lr.length}</td><td>${winBar(lr)}</td>
-    <td class="r">${kdaRatio(lr)}</td><td class="r">${signed(avg(lr, '15분 골드차'))}</td></tr>`).join('');
+  const mainLane = LANES.map(l => [l, rs.filter(r => r['라인'] === l).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const lanes = LANES.map(l => {
+    const lr = rs.filter(r => r['라인'] === l);
+    if (!lr.length) return `<div class="none"><b>${l}</b><small>0판</small><small>-</small></div>`;
+    return `<div class="${l === mainLane ? 'main' : ''}" title="평균 15분 골드차 ${fmt(avg(lr, '15분 골드차'))}"><b>${l}</b><small>${lr.length}판</small>
+      <small style="color:${wins(lr) / lr.length >= .5 ? 'var(--win)' : 'var(--muted)'};font-weight:700">${pct(wins(lr) / lr.length)}</small>
+      <small class="num">${signed(avg(lr, '15분 골드차'))}</small></div>`;
+  }).join('');
 
-  const champs = mostChamp(rs).map(([c, cr]) => `<tr>
-    <td>${champ(c)} ${esc(c)}</td><td class="r">${cr.length}</td><td>${winBar(cr)}</td><td class="r">${kdaRatio(cr)}</td></tr>`).join('');
+  const champs = mostChamp(rs).map(([c, cr]) => `<li>${champ(c, 'm')}
+    <div><div class="n">${esc(c)}</div><div class="muted small">KDA ${kdaRatio(cr)}</div></div>
+    <span class="muted small num">${cr.length}판</span>
+    <span class="r" style="color:${wins(cr) / cr.length >= .5 ? 'var(--win)' : 'var(--muted)'}">${pct(wins(cr) / cr.length)}</span></li>`).join('');
 
   // 같은 판의 다른 9명을 팀원/상대로 나눠, 그 판의 내 승패를 모은다.
   const mate = new Map(), opp = new Map();
@@ -353,12 +387,15 @@ function playerDetail(id) {
   if (me) {
     const lo = Math.min(...all.map(r => r.mu - 2 * r.sigma)), hi = Math.max(...all.map(r => r.mu + 2 * r.sigma));
     const x = v => `${(v - lo) / (hi - lo) * 100}%`;
-    range = `<div class="card" style="margin-top:10px">
+    range = `<div class="card">
+      <h2>레이팅</h2>
       <div class="row small" style="justify-content:space-between"><span class="muted">실력 추정 구간 (μ ± 2σ)</span>
-        <span class="num">${(me.mu - 2 * me.sigma).toFixed(1)} ~ ${(me.mu + 2 * me.sigma).toFixed(1)} <span class="muted">· μ ${me.mu.toFixed(1)}</span></span></div>
+        <span class="num">${(me.mu - 2 * me.sigma).toFixed(1)} ~ ${(me.mu + 2 * me.sigma).toFixed(1)}</span></div>
       <div class="range">${all.filter(r => r !== me).map(r => `<s style="left:${x(r.mu)}"></s>`).join('')}
         <i style="left:${x(me.mu - 2 * me.sigma)};width:calc(${x(me.mu + 2 * me.sigma)} - ${x(me.mu - 2 * me.sigma)})"></i><b style="left:${x(me.mu)}"></b></div>
-      <div class="muted small">판이 쌓일수록 구간이 좁아집니다. 흐린 눈금은 다른 인원의 μ입니다.</div></div>`;
+      <div class="muted small">μ ${me.mu.toFixed(1)} · σ ${me.sigma.toFixed(1)}. 판이 쌓일수록 구간이 좁아집니다. 흐린 눈금은 다른 인원의 μ입니다.</div>
+      <div class="muted small" style="margin-top:12px">판별 점수 변화 (μ − 3σ)</div>
+      ${scoreSpark(id)}</div>`;
   }
 
   const [name, tag] = id.split('#');
@@ -367,11 +404,17 @@ function playerDetail(id) {
       ${champ(mostChamp(rs)[0][0], 'l')}
       <div><h1>${esc(name)}<span class="id-tag">#${esc(tag ?? '')}</span></h1>
         <div class="muted num">${n}판 · ${record(rs)} · KDA ${kdaRatio(rs)}</div>
-        <div style="margin-top:4px">${tierBadge(me)}</div></div>
+        <div class="row" style="margin-top:6px;gap:8px">${rankNow.has(id) ? `<span class="small">레이팅 <b>${rankNow.get(id)}위</b> / ${rankNow.size}</span> ${rankChip(id)}` : ''} <span>${tierBadge(me)}</span></div></div>
       <div class="rate"><div class="muted small">승률</div><b>${pct(wins(rs) / n)}</b></div>
     </div>
-    ${range}
 
+    <div class="cols">
+    <aside class="aside">
+      ${range}
+      <div class="card"><h2>라인</h2><div class="lanegrid">${lanes}</div></div>
+      <div class="card"><h2>챔피언 <span class="small">${mostChamp(rs).length}개</span></h2><ul class="clist">${champs}</ul></div>
+    </aside>
+    <div>
     <h2>내전 평균과 비교</h2>
     <div class="tiles">
       ${tile('KDA', kdaNum(rs), kdaNum(players), { digits: 2 })}
@@ -383,15 +426,6 @@ function playerDetail(id) {
     </div>
 
     <div class="grid2">
-      <div><h2>라인</h2><div class="scroll"><table>
-        <thead><tr><th>라인</th><th class="r">판</th><th>승률</th><th class="r">KDA</th><th class="r">15분 골드차</th></tr></thead>
-        <tbody>${lanes}</tbody></table></div></div>
-      <div><h2>챔피언</h2><div class="scroll"><table>
-        <thead><tr><th>챔피언</th><th class="r">판</th><th>승률</th><th class="r">KDA</th></tr></thead>
-        <tbody>${champs}</tbody></table></div></div>
-    </div>
-
-    <div class="grid2">
       <div><h2>팀원 궁합 <span class="small">— 같은 팀일 때 내 승률</span></h2><div class="scroll"><table>
         <thead><tr><th class="sticky">팀원</th><th class="r">판</th><th>승률</th></tr></thead><tbody>${rel(mate)}</tbody></table></div></div>
       <div><h2>상대 전적 <span class="small">— 상대 팀일 때 내 승률</span></h2><div class="scroll"><table>
@@ -400,8 +434,131 @@ function playerDetail(id) {
 
     <h2>최근 경기</h2>
     ${recent}
-    <p class="muted small">* 라인은 자동 추정값입니다.</p>`;
+    <p class="muted small">* 라인은 자동 추정값입니다.</p>
+    </div></div>`;
 }
+
+// 경기마다 그 직후의 점수. replay의 onGame은 갱신 직전 값을 주므로 한 판씩 밀고 마지막에 현재 값을 붙인다.
+function scoreSpark(id) {
+  const before = [];
+  replay(matches, {}, (m, blue, red) => {
+    const k = [...m['블루 팀'].split(', '), ...m['레드 팀'].split(', ')].indexOf(id);
+    if (k >= 0) before.push([...blue, ...red][k]);
+  });
+  const pts = [...before.slice(1), ratings.get(id)].map(r => r.mu - Z * r.sigma);
+  const W = 284, H = 90, pad = 12, lo = Math.min(0, ...pts), hi = Math.max(1, ...pts);
+  const X = i => pad + i * (W - 2 * pad) / Math.max(pts.length - 1, 1), Y = v => H - 16 - (v - lo) / (hi - lo) * (H - 30);
+  const d = pts.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join('');
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}" role="img" aria-label="판별 점수 ${pts.map(v => v.toFixed(1)).join(', ')}">
+    <line class="gl" x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}"/>
+    <path class="ar" d="${d}L${X(pts.length - 1)},${Y(0)}L${X(0)},${Y(0)}Z"/><path class="ln" d="${d}"/>
+    ${pts.map((v, i) => `<circle class="dt" cx="${X(i)}" cy="${Y(v)}" r="3"><title>${i + 1}판째 ${v.toFixed(1)}</title></circle>`).join('')}
+    <text x="${pad}" y="${H - 2}">1판</text><text x="${W - pad}" y="${H - 2}" text-anchor="end">${pts.length}판</text></svg>`;
+}
+
+// ---------- 팀 짜기 ----------
+// 편성은 rating.js의 buildTeams(μ, σ 기준). 순위표 점수(μ − 3σ)는 쓰지 않는다. 근거: docs/statistics/06-team-balance.md
+// 선호 라인은 데이터에 없어서 이 브라우저에 기억한다. 기본값은 가장 많이 한 라인(자동 추정).
+const LANE_KEY = 'njv.lanes';
+const picked = new Set();
+let extraIds = [], teamResult = null;
+let lanePrefs = {};
+try { lanePrefs = JSON.parse(localStorage.getItem(LANE_KEY)) ?? {}; } catch {}
+
+function prefOf(id) {
+  if (lanePrefs[id]) return lanePrefs[id];
+  const rs = players.filter(r => r['라이엇ID'] === id);
+  const [lane, n] = LANES.map(l => [l, rs.filter(r => r['라인'] === l).length]).sort((a, b) => b[1] - a[1])[0];
+  return [n ? lane : '', ''];
+}
+
+function setPref(id, which, lane) {
+  const p = [...prefOf(id)];
+  p[which] = lane;
+  if (p[0] === p[1]) p[1 - which] = '';
+  lanePrefs[id] = p;
+  try { localStorage.setItem(LANE_KEY, JSON.stringify(lanePrefs)); } catch {}
+}
+
+const poolOf = id => ({ id, ...(ratings.get(id) ?? { mu: MU, sigma: SIGMA }), lanes: prefOf(id).filter(Boolean) });
+
+function laneSelect(id, which) {
+  const cur = prefOf(id)[which];
+  return `<select data-pref="${which}" data-id="${esc(id)}" aria-label="${which ? '부라인' : '주라인'}">
+    <option value="">${which ? '없음' : '상관없음'}</option>${LANES.map(l => `<option ${cur === l ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+}
+
+function teamCard(team, s) {
+  const rows = team.map(({ id, lane }) => {
+    const p = poolOf(id), pen = lanePenalty(p, lane);
+    const note = pen === 0 ? '' : `<span class="tag ${pen === SUB_PENALTY ? 'sub' : 'off'}">${pen === SUB_PENALTY ? '부라인' : '선호 밖'}</span>`;
+    return `<tr><td>${esc(lane)}</td><td>${rid(id)} ${note}</td><td class="r muted small">μ ${p.mu.toFixed(1)}</td></tr>`;
+  }).join('');
+  return `<div class="card team-card stripe side-${s === '블루' ? 'blue' : 'red'}"><h3>${sideTag(s)}</h3><table><tbody>${rows}</tbody></table></div>`;
+}
+
+function buildView() {
+  const ids = [...[...groupBy(players, '라이엇ID')].sort((a, b) => b[1].length - a[1].length).map(([id]) => id), ...extraIds];
+  const full = picked.size === 10;
+  const rows = ids.map(id => {
+    const n = players.filter(r => r['라이엇ID'] === id).length, on = picked.has(id);
+    return `<tr class="${on ? 'picked' : ''}">
+      <td><input type="checkbox" data-pick="${esc(id)}" ${on ? 'checked' : ''} ${!on && full ? 'disabled' : ''} aria-label="${esc(id)} 선택"></td>
+      <td class="sticky">${rid(id)}</td><td class="r">${n ? `${n}판` : '<span class="muted">신규</span>'}</td>
+      <td>${laneSelect(id, 0)}</td><td>${laneSelect(id, 1)}</td></tr>`;
+  }).join('');
+
+  let result = '';
+  if (teamResult) {
+    const { blue, red, p, penalty } = teamResult;
+    result = `<section class="card build-result">
+      <div class="vs"><b class="l blue num">${pct(p)}</b>
+        <div class="track"><span class="b" style="width:${p * 100}%"></span><span class="r" style="flex:1"></span></div>
+        <b class="red num">${pct(1 - p)}</b></div>
+      <div class="muted small" style="text-align:center;margin:4px 0 12px">예상 승률 · ${penalty ? `라인 감점 ${penalty}점(부라인·선호 밖 배정 포함)` : '전원 주라인 배정'}</div>
+      <div class="grid2">${teamCard(blue, '블루')}${teamCard(red, '레드')}</div>
+    </section>`;
+  }
+
+  return `
+    <div class="controls">
+      <h1 style="font-size:20px;margin-right:auto">팀 짜기 <span class="muted num" style="font-weight:500">${picked.size}/10명</span></h1>
+      <button class="btn ghost" data-act="clear" ${picked.size ? '' : 'disabled'}>선택 해제</button>
+      <button class="btn" data-act="build" ${full ? '' : 'disabled'}>${teamResult ? '다시 짜기' : '팀 짜기'}</button>
+    </div>
+    ${matches.length < 30 ? `<p class="notice">경기가 ${matches.length}판뿐이라 예측 정확도가 낮습니다. 지금은 무작위로 나누는 것과 큰 차이가 없습니다.</p>` : ''}
+    ${result}
+    <div class="scroll"><table>
+      <thead><tr><th></th><th class="sticky">라이엇 ID</th><th class="r">판</th><th>주라인</th><th>부라인</th></tr></thead>
+      <tbody>${rows}</tbody></table></div>
+    <div class="row" style="margin-top:10px">
+      <input id="newId" placeholder="새 인원 라이엇 ID (이름#태그)" autocomplete="off">
+      <button class="btn ghost" data-act="add">추가</button>
+    </div>
+    <p class="muted small">선호 라인은 이 브라우저에만 저장됩니다. 기본값은 경기 기록에서 가장 많이 한 라인(자동 추정)입니다.
+      "다시 짜기"는 비슷하게 균형 잡힌 조합 중 다른 것을 고릅니다.</p>`;
+}
+
+const onBuild = () => location.hash === '#/build';
+app.addEventListener('click', e => {
+  const act = onBuild() && e.target.closest('[data-act]')?.dataset.act;
+  if (!act) return;
+  if (act === 'build') teamResult = buildTeams([...picked].map(poolOf));
+  if (act === 'clear') { picked.clear(); teamResult = null; }
+  if (act === 'add') {
+    const id = document.getElementById('newId').value.trim();
+    if (id && !extraIds.includes(id) && !players.some(r => r['라이엇ID'] === id)) extraIds.push(id);
+  }
+  app.innerHTML = buildView();
+});
+app.addEventListener('change', e => {
+  if (!onBuild()) return;
+  const t = e.target;
+  if (t.dataset.pick) { t.checked ? picked.add(t.dataset.pick) : picked.delete(t.dataset.pick); teamResult = null; }
+  else if (t.dataset.pref) { setPref(t.dataset.id, +t.dataset.pref, t.value); teamResult = null; }
+  else return;
+  app.innerHTML = buildView();
+});
 
 // ---------- 라우팅 ----------
 function route() {
@@ -409,8 +566,9 @@ function route() {
   chart = null;
   const [, page, arg] = location.hash.split('/');
   const id = arg && decodeURIComponent(arg);
-  app.innerHTML = page === 'm' ? matchDetail(id) : page === 'p' ? playerDetail(id) : page === 'players' ? playerList() : matchList();
-  const section = page === 'p' || page === 'players' ? 'players' : '';
+  app.innerHTML = page === 'm' ? matchDetail(id) : page === 'p' ? playerDetail(id) : page === 'players' ? playerList()
+    : page === 'build' ? buildView() : matchList();
+  const section = page === 'p' || page === 'players' ? 'players' : page === 'build' ? 'build' : '';
   for (const a of document.querySelectorAll('[data-nav]')) a.toggleAttribute('aria-current', a.dataset.nav === section);
   scrollTo(0, 0);
 }
@@ -418,5 +576,9 @@ function route() {
 Promise.all([
   Promise.all(['matches', 'players'].map(n => fetch(`data/${n}.json`).then(r => r.json()))),
   loadIcons(),
-]).then(([[m, p]]) => { matches = m; players = p; ratings = rateAll(m); app.removeAttribute('aria-busy'); route(); addEventListener('hashchange', route); })
+]).then(([[m, p]]) => {
+  matches = m; players = p; ratings = rateAll(m); rankNow = ranksOf(ratings);
+  const lastDay = m.reduce((d, x) => x['날짜'] > d ? x['날짜'] : d, '');
+  rankPrev = ranksOf(rateAll(m.filter(x => x['날짜'] < lastDay)));
+  app.removeAttribute('aria-busy'); route(); addEventListener('hashchange', route); })
   .catch(e => { app.innerHTML = `<p>데이터를 불러오지 못했습니다: ${esc(e.message)}</p>`; });

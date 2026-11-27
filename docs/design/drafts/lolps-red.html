@@ -1,0 +1,490 @@
+<!doctype html>
+<html lang="ko" data-theme="navy">
+<head>
+<meta charset="utf-8">
+<title>레드 테마 초안 (lol.ps 연구)</title>
+<link rel="stylesheet" href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/variable/pretendardvariable-dynamic-subset.min.css">
+<style>
+/* 초안 A: lol.ps 네이비 바탕 + 레드 포인트, 티어 5색 히트 */
+[data-theme="navy"] {
+  --bg: #10131c; --band: linear-gradient(180deg, #1a1420 0%, #10131c 100%); --band-glow: rgba(235, 87, 87, .18);
+  --panel: #1a1e2b; --panel2: #232838; --hover: #262c3d; --line: #2a3042; --line2: #3a4360;
+  --text: #dadfe7; --strong: #ffffff; --muted: #828799; --faint: #5a6075;
+  --accent: #eb5757; --accent-bg: rgba(235, 87, 87, .14); --accent-ink: #fff;
+  --win: #2bb673; --lose: #6b7285; --up: #00a676; --down: #e34646;
+  --blue: #4c8dff; --red: #ff5a5f;
+  --tier-상: rgba(235, 87, 87, .10); --tier-중: rgba(250, 181, 25, .08); --tier-하: rgba(39, 147, 207, .08);
+  --badge-상: #eb5757; --badge-중: #f2a516; --badge-하: #2793cf;
+}
+/* 초안 B: 크림슨 다크, 단색 레드 농도로만 티어 표현 */
+[data-theme="crimson"] {
+  --bg: #0e0a0b; --band: linear-gradient(180deg, #2a0f13 0%, #0e0a0b 100%); --band-glow: rgba(229, 72, 77, .30);
+  --panel: #191214; --panel2: #22191b; --hover: #2a1e21; --line: #2c2124; --line2: #4a3035;
+  --text: #ece3e4; --strong: #ffffff; --muted: #9a8a8d; --faint: #66585b;
+  --accent: #e5484d; --accent-bg: rgba(229, 72, 77, .16); --accent-ink: #fff;
+  --win: #3ccf91; --lose: #75696b; --up: #3ccf91; --down: #ff6369;
+  --blue: #5b8cff; --red: #ff6369;
+  --tier-상: rgba(229, 72, 77, .20); --tier-중: rgba(229, 72, 77, .09); --tier-하: transparent;
+  --badge-상: #e5484d; --badge-중: #a8383c; --badge-하: #5a4346;
+}
+/* 초안 C: 라이트 + 레드 포인트 */
+[data-theme="light"] {
+  --bg: #f2f3f6; --band: linear-gradient(180deg, #ffffff 0%, #f2f3f6 100%); --band-glow: rgba(217, 45, 58, .10);
+  --panel: #ffffff; --panel2: #f6f7f9; --hover: #f1f2f6; --line: #e7e9ef; --line2: #d4d8e1;
+  --text: #2a2f3d; --strong: #11141c; --muted: #6b7285; --faint: #a3a9b8;
+  --accent: #d92d3a; --accent-bg: rgba(217, 45, 58, .09); --accent-ink: #fff;
+  --win: #12a150; --lose: #9aa0ae; --up: #0f9a5c; --down: #d92d3a;
+  --blue: #2f6bff; --red: #e03a44;
+  --tier-상: rgba(217, 45, 58, .07); --tier-중: rgba(242, 165, 22, .08); --tier-하: rgba(39, 147, 207, .06);
+  --badge-상: #d92d3a; --badge-중: #e39a0c; --badge-하: #2793cf;
+  color-scheme: light;
+}
+:root { color-scheme: dark; }
+* { box-sizing: border-box; }
+body { margin: 0; min-width: 1280px; background: var(--bg); color: var(--text); font: 14px/1.45 "Pretendard Variable", Pretendard, system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+a { color: inherit; text-decoration: none; }
+button { font: inherit; color: inherit; }
+.num { font-variant-numeric: tabular-nums; }
+.muted { color: var(--muted); }
+.faint { color: var(--faint); }
+.tag { color: var(--muted); font-weight: 400; opacity: .8; }
+.shell { width: 1080px; margin: 0 auto; }
+
+/* 초안 전환 바 (프로토타입 전용) */
+.switcher { position: fixed; right: 16px; bottom: 16px; z-index: 50; display: flex; gap: 6px; padding: 6px; border-radius: 12px; background: #000c; backdrop-filter: blur(8px); box-shadow: 0 6px 24px #0006; }
+.switcher button { border: 0; background: transparent; color: #ccc; padding: 6px 10px; border-radius: 8px; cursor: pointer; font-size: 12px; }
+.switcher button[aria-pressed="true"] { background: #fff; color: #111; font-weight: 700; }
+.switcher .sep { width: 1px; background: #555; margin: 4px 2px; }
+
+/* 상단 바 */
+.top { position: sticky; top: 0; z-index: 20; height: 56px; background: color-mix(in srgb, var(--bg) 88%, transparent); backdrop-filter: blur(10px); border-bottom: 1px solid var(--line); }
+.top .shell { height: 100%; display: flex; align-items: center; gap: 28px; }
+.logo { font-weight: 800; font-size: 16px; letter-spacing: -.3px; color: var(--strong); display: flex; align-items: center; gap: 8px; }
+.logo i { width: 10px; height: 10px; border-radius: 3px; background: var(--accent); box-shadow: 0 0 12px var(--accent); }
+.menu { display: flex; gap: 22px; height: 100%; }
+.menu a { display: flex; align-items: center; color: var(--muted); font-weight: 600; border-bottom: 2px solid transparent; margin-bottom: -1px; transition: color .15s; }
+.menu a:hover { color: var(--text); }
+.menu a[aria-current] { color: var(--strong); border-bottom-color: var(--accent); }
+.search { margin-left: auto; position: relative; }
+.search input { width: 260px; height: 36px; padding: 0 12px 0 34px; border-radius: 10px; border: 1px solid var(--line2); background: var(--panel); color: var(--text); font: inherit; outline: none; transition: border-color .15s, box-shadow .15s; }
+.search input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-bg); }
+.search::before { content: "⌕"; position: absolute; left: 12px; top: 7px; color: var(--muted); font-size: 16px; }
+.search kbd { position: absolute; right: 8px; top: 8px; font: 11px/18px inherit; padding: 0 6px; border-radius: 5px; border: 1px solid var(--line2); color: var(--muted); }
+
+/* 히어로 띠 */
+.band { background: var(--band); position: relative; overflow: hidden; }
+.band::after { content: ""; position: absolute; inset: -40% 40% auto -10%; height: 320px; background: radial-gradient(closest-side, var(--band-glow), transparent); pointer-events: none; }
+.band .shell { position: relative; z-index: 1; padding: 28px 0 22px; }
+.crumb { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+h1 { margin: 0; font-size: 26px; letter-spacing: -.5px; color: var(--strong); }
+.sub { color: var(--muted); font-size: 13px; margin-top: 4px; }
+
+/* 카드 */
+.card { background: var(--panel); border: 1px solid var(--line); border-radius: 16px; }
+.card-h { display: flex; align-items: center; gap: 10px; padding: 14px 18px; border-bottom: 1px solid var(--line); }
+.card-h h2 { margin: 0; font-size: 15px; color: var(--strong); }
+.card-h .r { margin-left: auto; }
+
+/* 필 탭 */
+.pills { display: flex; gap: 6px; }
+.pill { height: 30px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--line2); background: transparent; color: var(--muted); cursor: pointer; font-weight: 600; font-size: 13px; transition: all .15s; }
+.pill:hover { color: var(--text); border-color: var(--muted); }
+.pill[aria-pressed="true"] { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+
+/* 랭킹 표 */
+.rank-wrap { max-height: 640px; overflow: auto; border-radius: 0 0 16px 16px; }
+table { width: 100%; border-collapse: collapse; }
+thead th { position: sticky; top: 0; z-index: 2; height: 40px; background: var(--panel2); color: var(--muted); font-size: 12px; font-weight: 600; text-align: right; padding: 0 12px; white-space: nowrap; border-bottom: 1px solid var(--line); cursor: pointer; user-select: none; }
+thead th:hover { color: var(--text); }
+thead th.l { text-align: left; }
+thead th.c { text-align: center; }
+thead th[aria-sort] { color: var(--strong); }
+thead th[aria-sort]::after { content: " ▾"; color: var(--accent); }
+tbody tr { height: 56px; transition: background-color .12s; }
+tbody tr + tr td { border-top: 1px solid color-mix(in srgb, var(--line) 70%, transparent); }
+tbody td { padding: 0 12px; text-align: right; white-space: nowrap; font-variant-numeric: tabular-nums; }
+tbody td.l { text-align: left; }
+tbody td.c { text-align: center; }
+tbody tr[data-tier="상"] { background: var(--tier-상); }
+tbody tr[data-tier="중"] { background: var(--tier-중); }
+tbody tr[data-tier="하"] { background: var(--tier-하); }
+tbody tr { cursor: pointer; }
+tbody tr:hover { background: var(--hover); }
+tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+tbody tr.dim td:not(:first-child) { opacity: .55; }
+.rk { font-weight: 700; color: var(--strong); width: 44px; text-align: center !important; }
+
+.chip { display: inline-flex; align-items: center; justify-content: center; gap: 3px; min-width: 40px; height: 22px; padding: 0 6px; border-radius: 8px; font-size: 12px; font-weight: 700; }
+.chip.up { color: var(--up); background: color-mix(in srgb, var(--up) 18%, transparent); }
+.chip.down { color: var(--down); background: color-mix(in srgb, var(--down) 18%, transparent); }
+.chip.same { color: var(--muted); background: color-mix(in srgb, var(--muted) 16%, transparent); }
+.chip.new { color: var(--accent); background: var(--accent-bg); }
+
+.who { display: flex; align-items: center; gap: 12px; }
+.port { position: relative; flex: none; }
+.port img, .port .ph { width: 36px; height: 36px; border-radius: 10px; display: block; background: var(--panel2); object-fit: cover; }
+.port .ph { display: grid; place-items: center; font-size: 11px; color: var(--muted); }
+.port b { position: absolute; left: -5px; top: -5px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; font-size: 11px; line-height: 18px; text-align: center; color: #fff; box-shadow: 0 0 0 2px var(--panel); }
+.who .name { font-weight: 700; color: var(--strong); }
+.who .lanes { font-size: 12px; color: var(--muted); margin-top: 1px; }
+
+.tier { display: inline-flex; align-items: center; gap: 6px; }
+.tier .tb { display: inline-grid; place-items: center; width: 26px; height: 26px; border-radius: 8px; font-weight: 800; color: #fff; font-size: 13px; }
+.tier .ps { font-size: 12px; color: var(--muted); }
+.place { font-size: 12px; font-weight: 600; color: var(--muted); padding: 3px 8px; border: 1px dashed var(--line2); border-radius: 7px; }
+
+.score b { font-size: 15px; color: var(--strong); }
+.ci { display: block; position: relative; width: 84px; height: 4px; margin: 5px 0 0 auto; background: var(--panel2); border-radius: 2px; }
+.ci i { position: absolute; top: 0; bottom: 0; border-radius: 2px; background: color-mix(in srgb, var(--accent) 45%, transparent); }
+.ci s { position: absolute; top: -3px; width: 2px; height: 10px; margin-left: -1px; border-radius: 1px; background: var(--accent); }
+
+.wr { display: inline-grid; grid-template-columns: auto; justify-items: end; gap: 3px; }
+.wr b { font-size: 14px; color: var(--strong); }
+.wr b.hot { color: var(--accent); }
+.wr .bar { width: 72px; height: 8px; border-radius: 8px; background: color-mix(in srgb, var(--lose) 35%, transparent); overflow: hidden; display: flex; }
+.wr .bar i { background: var(--win); border-radius: 8px; }
+.wr small { font-size: 11px; color: var(--muted); }
+
+.kda b { color: var(--strong); }
+.kda b.great { color: var(--accent); }
+.kda small { display: block; font-size: 11px; color: var(--muted); }
+.most { display: inline-flex; gap: 4px; }
+.most img, .most .ph { width: 26px; height: 26px; border-radius: 7px; background: var(--panel2); display: grid; place-items: center; font-size: 10px; color: var(--muted); }
+
+.foot { padding: 12px 18px; font-size: 12px; color: var(--muted); border-top: 1px solid var(--line); display: flex; gap: 16px; }
+.legend { display: inline-flex; align-items: center; gap: 6px; }
+.legend i { width: 12px; height: 12px; border-radius: 3px; }
+
+/* 상세 */
+.hero { display: flex; align-items: center; gap: 20px; }
+.hero .port img, .hero .port .ph { width: 88px; height: 88px; border-radius: 22px; }
+.hero .port b { left: auto; right: -6px; top: auto; bottom: -6px; height: 26px; min-width: 26px; line-height: 26px; border-radius: 9px; font-size: 14px; }
+.hero h1 .tag { font-size: 18px; }
+.meta { display: flex; gap: 8px; margin-top: 10px; }
+.meta span { font-size: 12px; padding: 4px 10px; border-radius: 8px; background: var(--panel2); color: var(--muted); border: 1px solid var(--line); }
+.meta span b { color: var(--text); }
+.hero .big { margin-left: auto; text-align: right; }
+.hero .big .v { font-size: 34px; font-weight: 800; color: var(--strong); letter-spacing: -1px; }
+.hero .big .v small { font-size: 14px; color: var(--muted); font-weight: 600; margin-left: 4px; }
+
+.cols { display: grid; grid-template-columns: 320px 1fr; gap: 16px; padding: 18px 0 80px; align-items: start; }
+.stack { display: grid; gap: 16px; }
+.pad { padding: 16px 18px; }
+.k { font-size: 12px; color: var(--muted); }
+.rating .now { display: flex; align-items: baseline; gap: 8px; margin: 2px 0 10px; }
+.rating .now b { font-size: 28px; color: var(--strong); letter-spacing: -.5px; }
+.range { position: relative; height: 8px; border-radius: 4px; background: var(--panel2); margin: 6px 0 4px; }
+.range i { position: absolute; top: 0; bottom: 0; border-radius: 4px; background: color-mix(in srgb, var(--accent) 40%, transparent); }
+.range b { position: absolute; top: -4px; width: 3px; height: 16px; margin-left: -1px; border-radius: 2px; background: var(--accent); }
+.range s { position: absolute; top: 2px; width: 1px; height: 4px; background: var(--muted); opacity: .6; }
+.range-l { display: flex; justify-content: space-between; font-size: 11px; color: var(--muted); }
+.spark { width: 100%; height: 90px; margin-top: 12px; display: block; }
+.spark .ln { fill: none; stroke: var(--accent); stroke-width: 2; }
+.spark .ar { fill: url(#sg); }
+.spark .dt { fill: var(--panel); stroke: var(--accent); stroke-width: 2; }
+.spark .gl { stroke: var(--line); stroke-dasharray: 2 3; }
+.spark text { fill: var(--muted); font-size: 10px; }
+
+.lanegrid { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.lanegrid > div { border-radius: 10px; padding: 8px 0 7px; text-align: center; background: var(--panel2); border: 1px solid var(--line); }
+.lanegrid > div.main { border-color: var(--accent); background: var(--accent-bg); }
+.lanegrid > div.none { opacity: .35; }
+.lanegrid .ln { font-weight: 700; color: var(--strong); font-size: 13px; }
+.lanegrid .g { font-size: 11px; color: var(--muted); }
+.lanegrid .w { font-size: 12px; font-weight: 700; margin-top: 2px; }
+
+.clist { list-style: none; margin: 0; padding: 4px 0; }
+.clist li { display: grid; grid-template-columns: 32px 1fr auto auto; gap: 10px; align-items: center; padding: 8px 18px; }
+.clist li + li { border-top: 1px solid var(--line); }
+.clist img, .clist .ph { width: 32px; height: 32px; border-radius: 9px; background: var(--panel2); }
+.clist .n { font-weight: 700; color: var(--strong); }
+.clist .s { font-size: 11px; color: var(--muted); }
+.clist .wr2 { text-align: right; font-weight: 700; }
+.clist .g { text-align: right; font-size: 12px; color: var(--muted); width: 36px; }
+
+.summary { display: grid; grid-template-columns: 240px 1fr; }
+.summary > div { padding: 18px; }
+.summary > div:nth-child(2) { border-left: 1px solid var(--line); }
+.summary > div:nth-child(3) { grid-column: 1 / -1; border-top: 1px solid var(--line); padding-top: 14px; }
+.donut { display: flex; align-items: center; gap: 14px; }
+.donut .d { width: 64px; height: 64px; border-radius: 50%; display: grid; place-items: center; }
+.donut .d span { width: 48px; height: 48px; border-radius: 50%; background: var(--panel); display: grid; place-items: center; font-weight: 800; color: var(--strong); font-size: 14px; }
+.donut .rec { font-weight: 700; color: var(--strong); }
+.most3 { display: flex; gap: 14px; }
+.most3 div { display: flex; gap: 8px; align-items: center; }
+.most3 img, .most3 .ph { width: 40px; height: 40px; border-radius: 11px; background: var(--panel2); }
+.most3 b { display: block; font-size: 13px; }
+.most3 small { font-size: 11px; color: var(--muted); }
+.vs-avg { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.vs-avg > div { border-radius: 10px; background: var(--panel2); padding: 10px 12px; border: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; align-items: baseline; gap: 2px 8px; white-space: nowrap; }
+.vs-avg .d { grid-column: 1 / -1; }
+.vs-avg .v { font-weight: 800; color: var(--strong); font-size: 15px; }
+.vs-avg .d { font-size: 11px; }
+.vs-avg .d.up { color: var(--up); } .vs-avg .d.down { color: var(--down); }
+
+.games { display: grid; gap: 8px; }
+.game { display: grid; grid-template-columns: 4px 80px 56px 116px 100px 1fr 210px; align-items: center; gap: 12px; height: 96px; padding-right: 14px; border-radius: 14px; background: var(--panel); border: 1px solid var(--line); overflow: hidden; transition: transform .12s, border-color .12s; }
+.game:hover { border-color: var(--line2); transform: translateY(-1px); }
+.game .st { align-self: stretch; background: var(--lose); }
+.game.win .st { background: var(--win); }
+.game.win { background: linear-gradient(90deg, color-mix(in srgb, var(--win) 9%, var(--panel)) 0%, var(--panel) 45%); }
+.game .res b { display: block; font-size: 15px; }
+.game.win .res b { color: var(--win); }
+.game .res b { color: var(--muted); }
+.game .res small { display: block; font-size: 11px; color: var(--muted); line-height: 1.5; }
+.game .champ { position: relative; }
+.game .champ img, .game .champ .ph { width: 56px; height: 56px; border-radius: 14px; background: var(--panel2); display: block; }
+.game .champ span { position: absolute; right: -4px; bottom: -4px; font-size: 10px; font-weight: 700; padding: 1px 5px; border-radius: 6px; background: var(--panel2); border: 1px solid var(--line2); color: var(--text); }
+.game .k3 b { font-size: 17px; color: var(--strong); letter-spacing: .3px; }
+.game .k3 b em { font-style: normal; color: var(--down); }
+.game .k3 small { display: block; font-size: 12px; color: var(--muted); }
+.game .k3 .mvp { display: inline-block; margin-top: 4px; font-size: 10px; font-weight: 800; padding: 1px 6px; border-radius: 5px; background: #fab519; color: #2a2205; }
+.game .st2 { font-size: 12px; color: var(--muted); line-height: 1.6; }
+.game .st2 b { color: var(--text); }
+.game .its { display: grid; grid-template-columns: repeat(4, 22px); gap: 3px; }
+.game .its img, .game .its .ph { width: 22px; height: 22px; border-radius: 6px; background: var(--panel2); }
+.game .its .vs { grid-column: 1 / -1; white-space: nowrap; font-size: 11px; color: var(--muted); margin-top: 6px; display: flex; align-items: center; gap: 5px; }
+.game .its .vs img { width: 18px; height: 18px; border-radius: 5px; }
+.teams { display: grid; grid-template-columns: 1fr 1fr; gap: 1px 10px; font-size: 11px; }
+.teams div { display: flex; align-items: center; gap: 4px; min-width: 0; color: var(--muted); }
+.teams div span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.teams div.me { color: var(--strong); font-weight: 700; }
+.teams img, .teams .ph { width: 14px; height: 14px; border-radius: 4px; flex: none; background: var(--panel2); }
+.teams .sb { width: 3px; height: 12px; border-radius: 2px; flex: none; }
+.note { font-size: 12px; color: var(--muted); padding: 0 2px; }
+</style>
+</head>
+<body>
+<header class="top"><div class="shell">
+  <a class="logo" href="#"><i></i>내전 통계</a>
+  <nav class="menu"><a href="#">경기</a><a href="#" id="nav-rank" aria-current="page">인원 랭킹</a></nav>
+  <label class="search"><input id="q" placeholder="라이엇 ID 검색" autocomplete="off"><kbd>/</kbd></label>
+</div></header>
+<main id="app"></main>
+<div class="switcher" role="toolbar" aria-label="초안 전환">
+  <button data-theme-set="navy">A 네이비+레드</button>
+  <button data-theme-set="crimson">B 크림슨</button>
+  <button data-theme-set="light">C 라이트</button>
+  <span class="sep"></span>
+  <button data-view-set="rank">랭킹</button>
+  <button data-view-set="player">상세</button>
+</div>
+<script src="../../../rating.js"></script>
+<script>
+const DD = 'https://ddragon.leagueoflegends.com';
+const LANES = ['탑', '정글', '미드', '원딜', '서폿'];
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const sum = (a, k) => a.reduce((s, r) => s + (r[k] ?? 0), 0);
+const avg = (a, k) => { const v = a.map(r => r[k]).filter(x => x != null); return v.length ? v.reduce((x, y) => x + y, 0) / v.length : null; };
+const pct = x => `${Math.round(x * 100)}%`;
+const wins = a => a.filter(r => r['승패'] === '승').length;
+const kdaOf = a => { const d = sum(a, '데스'); return d ? (sum(a, '킬') + sum(a, '어시')) / d : Infinity; };
+const kdaTxt = v => v === Infinity ? 'Perfect' : v.toFixed(2);
+const groupBy = (a, k) => { const g = new Map(); for (const r of a) g.set(r[k], [...(g.get(r[k]) ?? []), r]); return g; };
+let icons = null, M = [], P = [], R = new Map(), rows = [], state = { theme: 'navy', view: 'rank', id: null, sort: 'score', lane: '전체', q: '' };
+
+const champ = (n, cls = '') => icons?.champ[n] ? `<img class="${cls}" src="${DD}/cdn/${icons.v}/img/champion/${icons.champ[n]}.png" alt="${esc(n)}" title="${esc(n)}">` : `<span class="ph ${cls}" title="${esc(n)}">${esc(String(n).slice(0, 2))}</span>`;
+const item = n => icons?.item[n] ? `<img src="${DD}/cdn/${icons.v}/img/item/${icons.item[n]}.png" alt="${esc(n)}" title="${esc(n)}">` : `<span class="ph" title="${esc(n)}"></span>`;
+const rid = id => { const [n, t] = String(id).split('#'); return `${esc(n)}<span class="tag">#${esc(t)}</span>`; };
+
+async function loadIcons() {
+  try {
+    const v = (await (await fetch(`${DD}/api/versions.json`)).json())[0];
+    const [c, i] = await Promise.all(['champion', 'item'].map(n => fetch(`${DD}/cdn/${v}/data/ko_KR/${n}.json`).then(r => r.json())));
+    const it = {}; for (const [id, x] of Object.entries(i.data)) it[x.name] ??= id;
+    icons = { v, champ: Object.fromEntries(Object.values(c.data).map(x => [x.name, x.id])), item: it };
+  } catch {}
+}
+
+// 초안 미리보기용: 배치 중을 무시하고 14명 전원을 Jenks 3구간(상/중/하)으로 나눈다.
+function previewTiers(r) {
+  const all = [...r.values()].sort((a, b) => a.score - b.score);
+  const starts = jenks(all.map(x => x.score), 3);
+  all.forEach((x, i) => { x.ptier = ['하', '중', '상'][starts.findLastIndex(s => s <= i)]; });
+}
+
+function build() {
+  R = rateAll(M); previewTiers(R);
+  const lastDay = [...M].map(m => m['날짜']).sort().at(-1);
+  const prev = rateAll(M.filter(m => m['날짜'] < lastDay));
+  const rankOf = map => new Map([...map].sort((a, b) => b[1].score - a[1].score).map(([id], i) => [id, i + 1]));
+  const now = rankOf(R), before = rankOf(prev);
+  rows = [...groupBy(P, '라이엇ID')].map(([id, rs]) => {
+    const r = R.get(id), laneCount = LANES.map(l => [l, rs.filter(x => x['라인'] === l).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]);
+    return { id, rs, r, games: rs.length, wins: wins(rs), rate: wins(rs) / rs.length, kda: kdaOf(rs), kp: avg(rs, '킬 관여'), cspm: avg(rs, '분당 CS'), dmg: avg(rs, '피해 비중'),
+      score: r.score, tier: r.ptier, rank: now.get(id), prev: before.get(id), lane: laneCount[0][0], laneCount,
+      most: [...groupBy(rs, '챔피언')].sort((a, b) => b[1].length - a[1].length).map(([c, cr]) => ({ c, n: cr.length, w: wins(cr), kda: kdaOf(cr) })) };
+  });
+}
+
+const COLS = { score: r => r.score, games: r => r.games, rate: r => r.rate, kda: r => r.kda === Infinity ? 99 : r.kda, kp: r => r.kp, cspm: r => r.cspm, dmg: r => r.dmg };
+
+function changeChip(r) {
+  if (r.prev == null) return '<span class="chip new">NEW</span>';
+  const d = r.prev - r.rank;
+  return d > 0 ? `<span class="chip up">▲ ${d}</span>` : d < 0 ? `<span class="chip down">▼ ${-d}</span>` : '<span class="chip same">–</span>';
+}
+
+function ci(r, lo, hi) {
+  const x = v => ((v - lo) / (hi - lo) * 100).toFixed(1) + '%';
+  return `<span class="ci" title="μ ± 2σ: ${(r.r.mu - 2 * r.r.sigma).toFixed(1)} ~ ${(r.r.mu + 2 * r.r.sigma).toFixed(1)}"><i style="left:${x(r.r.mu - 2 * r.r.sigma)};right:calc(100% - ${x(r.r.mu + 2 * r.r.sigma)})"></i><s style="left:${x(r.r.mu)}"></s></span>`;
+}
+
+function rankView() {
+  const lo = Math.min(...rows.map(r => r.r.mu - 2 * r.r.sigma)), hi = Math.max(...rows.map(r => r.r.mu + 2 * r.r.sigma));
+  const list = rows.filter(r => state.lane === '전체' || r.lane === state.lane)
+    .filter(r => !state.q || r.id.toLowerCase().includes(state.q.toLowerCase()))
+    .sort((a, b) => COLS[state.sort](b) - COLS[state.sort](a) || b.games - a.games);
+  const th = (k, label, cls = '') => `<th class="${cls}" data-sort="${k}" ${state.sort === k ? 'aria-sort="descending"' : ''}>${label}</th>`;
+  const body = list.map(r => `<tr tabindex="0" data-id="${esc(r.id)}" data-tier="${r.tier}" class="${r.games < 3 ? 'dim' : ''}">
+    <td class="rk">${r.rank}</td>
+    <td class="c">${changeChip(r)}</td>
+    <td class="l"><div class="who"><span class="port">${champ(r.most[0].c)}</span>
+      <div><div class="name">${rid(r.id)}</div><div class="lanes">${r.laneCount.map(([l, n]) => `${l} ${n}`).join(' · ')}</div></div></div></td>
+    <td class="l"><span class="tier"><span class="tb" style="background:var(--badge-${r.tier})">${r.tier}</span><span class="place">배치 ${r.games}/${MIN_GAMES}</span></span></td>
+    <td class="score"><b>${r.score.toFixed(1)}</b>${ci(r, lo, hi)}</td>
+    <td><span class="wr"><b class="${r.rate >= .6 && r.games >= 3 ? 'hot' : ''}">${pct(r.rate)}</b><span class="bar"><i style="width:${r.rate * 100}%"></i></span><small>${r.wins}승 ${r.games - r.wins}패</small></span></td>
+    <td class="kda"><b class="${r.kda >= 4 ? 'great' : ''}">${kdaTxt(r.kda)}</b><small>${['킬', '데스', '어시'].map(k => (sum(r.rs, k) / r.games).toFixed(1)).join(' / ')}</small></td>
+    <td>${pct(r.kp)}</td>
+    <td>${r.cspm.toFixed(1)}</td>
+    <td>${pct(r.dmg)}</td>
+    <td class="l"><span class="most">${r.most.slice(0, 3).map(m => champ(m.c)).join('')}</span></td>
+  </tr>`).join('');
+  return `
+  <section class="band"><div class="shell">
+    <div class="crumb">내전 통계 / 인원 랭킹</div>
+    <h1>인원 랭킹</h1>
+    <div class="sub">${esc(M.at(-1)['날짜'])} 기준 · ${M.length}판 · ${rows.length}명 · 승패 기반 레이팅(μ − 3σ)</div>
+  </div></section>
+  <div class="shell" style="padding:18px 0 80px">
+    <div class="card">
+      <div class="card-h">
+        <div class="pills">${['전체', ...LANES].map(l => `<button class="pill" data-lane="${l}" aria-pressed="${state.lane === l}">${l}</button>`).join('')}</div>
+        <span class="r muted" style="font-size:12px">주 라인 기준 · 행을 누르면 상세</span>
+      </div>
+      <div class="rank-wrap"><table>
+        <thead><tr><th class="c">#</th><th class="c">변동</th><th class="l">인원</th><th class="l">티어</th>
+          ${th('score', '점수')}${th('rate', '승률')}${th('kda', 'KDA')}${th('kp', '킬 관여')}${th('cspm', '분당 CS')}${th('dmg', '피해 비중')}<th class="l">모스트</th></tr></thead>
+        <tbody>${body || '<tr><td colspan="11" class="c muted">검색 결과가 없습니다.</td></tr>'}</tbody></table></div>
+      <div class="foot">
+        <span class="legend"><i style="background:var(--badge-상)"></i>상</span>
+        <span class="legend"><i style="background:var(--badge-중)"></i>중</span>
+        <span class="legend"><i style="background:var(--badge-하)"></i>하</span>
+        <span>티어는 초안 미리보기입니다. 실제로는 전원 배치 중(10판 미만)이라 표시되지 않습니다.</span>
+        <span style="margin-left:auto">변동: ${esc([...M].map(m => m['날짜']).sort().at(-1))} 경기 전 대비</span>
+      </div>
+    </div>
+  </div>`;
+}
+
+function sparkline(id) {
+  const sorted = [...M].sort((a, b) => (a['날짜'] + a['시작 시각'].padStart(5, '0')).localeCompare(b['날짜'] + b['시작 시각'].padStart(5, '0')));
+  const pts = [];
+  sorted.forEach((m, i) => { if (m['블루 팀'].includes(id) || m['레드 팀'].includes(id)) pts.push(rateAll(sorted.slice(0, i + 1)).get(id).score); });
+  const W = 284, H = 90, pad = 12, lo = Math.min(0, ...pts), hi = Math.max(...pts, 1);
+  const X = i => pad + i * (W - 2 * pad) / Math.max(pts.length - 1, 1), Y = v => H - 16 - (v - lo) / (hi - lo) * (H - 30);
+  const d = pts.map((v, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(v).toFixed(1)}`).join('');
+  return `<svg class="spark" viewBox="0 0 ${W} ${H}"><defs><linearGradient id="sg" x1="0" x2="0" y1="0" y2="1"><stop offset="0" stop-color="var(--accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--accent)" stop-opacity="0"/></linearGradient></defs>
+    <line class="gl" x1="0" x2="${W}" y1="${Y(0)}" y2="${Y(0)}"/>
+    <path class="ar" d="${d}L${X(pts.length - 1)},${H - 16}L${X(0)},${H - 16}Z"/><path class="ln" d="${d}"/>
+    ${pts.map((v, i) => `<circle class="dt" cx="${X(i)}" cy="${Y(v)}" r="3"><title>${i + 1}판째 ${v.toFixed(1)}</title></circle>`).join('')}
+    <text x="${pad}" y="${H - 2}">1판</text><text x="${W - pad}" y="${H - 2}" text-anchor="end">${pts.length}판</text></svg>`;
+}
+
+function playerView() {
+  const r = rows.find(x => x.id === state.id) ?? [...rows].sort((a, b) => b.score - a.score)[0];
+  state.id = r.id;
+  const all = [...R.values()], lo = Math.min(...all.map(x => x.mu - 2 * x.sigma)), hi = Math.max(...all.map(x => x.mu + 2 * x.sigma));
+  const x = v => ((v - lo) / (hi - lo) * 100).toFixed(1) + '%';
+  const me = r.r;
+  const lanes = LANES.map(l => { const lr = r.rs.filter(q => q['라인'] === l); return `<div class="${lr.length ? (l === r.lane ? 'main' : '') : 'none'}"><div class="ln">${l}</div><div class="g">${lr.length}판</div><div class="w" style="color:${lr.length ? (wins(lr) / lr.length >= .5 ? 'var(--win)' : 'var(--muted)') : 'var(--faint)'}">${lr.length ? pct(wins(lr) / lr.length) : '-'}</div></div>`; }).join('');
+  const avgOf = (k) => avg(P, k);
+  const vs = [['킬 관여', r.kp, avgOf('킬 관여'), true], ['피해 비중', r.dmg, avgOf('피해 비중'), true], ['분당 CS', r.cspm, avgOf('분당 CS'), false], ['시야 점수', avg(r.rs, '시야 점수'), avgOf('시야 점수'), false]]
+    .map(([k, v, a, ratio]) => { const d = (v - a) * (ratio ? 100 : 1); return `<div><div class="k">${k}</div><div class="v">${ratio ? pct(v) : v.toFixed(1)}</div><div class="d ${d >= 0 ? 'up' : 'down'}">${d >= 0 ? '▲' : '▼'} ${Math.abs(d).toFixed(1)}${ratio ? '%p' : ''} <span class="faint">평균 대비</span></div></div>`; }).join('');
+  const games = [...r.rs].reverse().map(g => {
+    const m = M.find(q => q.game_id === g.game_id);
+    const team = s => P.filter(q => q.game_id === g.game_id && q['진영'] === s).sort((a, b) => LANES.indexOf(a['라인']) - LANES.indexOf(b['라인']));
+    const [b, rd] = [team('블루'), team('레드')];
+    const mates = P.filter(q => q.game_id === g.game_id && q['진영'] === g['진영']);
+    const mvp = mates.every(q => kdaOf([q]) <= kdaOf([g]));
+    const line = q => `<div class="${q['라이엇ID'] === r.id ? 'me' : ''}">${champ(q['챔피언'])}<span>${esc(q['라이엇ID'].split('#')[0])}</span></div>`;
+    return `<article class="game ${g['승패'] === '승' ? 'win' : ''}">
+      <span class="st"></span>
+      <div class="res"><b>${g['승패'] === '승' ? '승리' : '패배'}</b><small>${esc(g['날짜'].slice(5).replace('-', '.'))} ${esc(m['시작 시각'])}</small><small>${Math.floor(m['게임 시간(분)'])}분 ${Math.round(m['게임 시간(분)'] % 1 * 60)}초</small></div>
+      <div class="champ">${champ(g['챔피언'])}<span>${g['레벨']}</span></div>
+      <div class="k3"><b>${g['킬']} / <em>${g['데스']}</em> / ${g['어시']}</b><small>${kdaTxt(kdaOf([g]))} KDA</small>${mvp ? '<span class="mvp">팀 내 최고 KDA</span>' : ''}</div>
+      <div class="st2">${esc(g['라인'])} · <span style="color:${g['진영'] === '블루' ? 'var(--blue)' : 'var(--red)'}">${esc(g['진영'])}</span><br>CS <b>${g['CS']}</b> (${g['분당 CS']})<br>킬관여 <b>${pct(g['킬 관여'])}</b></div>
+      <div class="its">${String(g['아이템'] ?? '').split(', ').filter(Boolean).slice(0, 7).map(item).join('')}
+        <div class="vs">vs ${champ(g['맞라이너 챔피언'])} ${esc(String(g['맞라이너']).split('#')[0])}</div></div>
+      <div class="teams">${b.map((q, i) => line(q) + line(rd[i] ?? q)).join('')}</div>
+    </article>`;
+  }).join('');
+  const w = r.rate;
+  return `
+  <section class="band"><div class="shell">
+    <div class="crumb"><a href="#" data-view="rank">인원 랭킹</a> / 상세</div>
+    <div class="hero">
+      <span class="port">${champ(r.most[0].c)}<b style="background:var(--badge-${r.tier})">${r.tier}</b></span>
+      <div><h1>${rid(r.id)}</h1>
+        <div class="meta"><span>순위 <b>${r.rank}위</b> / ${rows.length}</span><span>${changeChip(r)}</span><span>주 라인 <b>${r.lane}</b></span><span>배치 <b>${r.games}/${MIN_GAMES}</b></span><span>마지막 경기 <b>${esc(me.last)}</b></span></div></div>
+      <div class="big"><div class="k">레이팅 점수</div><div class="v num">${r.score.toFixed(1)}<small>μ ${me.mu.toFixed(1)} · σ ${me.sigma.toFixed(1)}</small></div></div>
+    </div>
+  </div></section>
+  <div class="shell cols">
+    <aside class="stack">
+      <section class="card pad rating">
+        <div class="k">실력 추정 구간 (μ ± 2σ)</div>
+        <div class="range">${all.filter(q => q !== me).map(q => `<s style="left:${x(q.mu)}"></s>`).join('')}<i style="left:${x(me.mu - 2 * me.sigma)};right:calc(100% - ${x(me.mu + 2 * me.sigma)})"></i><b style="left:${x(me.mu)}"></b></div>
+        <div class="range-l num"><span>${(me.mu - 2 * me.sigma).toFixed(1)}</span><span>${(me.mu + 2 * me.sigma).toFixed(1)}</span></div>
+        <div class="k" style="margin-top:14px">판별 점수 변화</div>
+        ${sparkline(r.id)}
+      </section>
+      <section class="card pad"><div class="k" style="margin-bottom:10px">라인</div><div class="lanegrid">${lanes}</div></section>
+      <section class="card"><div class="card-h"><h2>챔피언</h2><span class="r muted" style="font-size:12px">${r.most.length}개</span></div>
+        <ul class="clist">${r.most.map(m => `<li>${champ(m.c)}<div><div class="n">${esc(m.c)}</div><div class="s">${kdaTxt(m.kda)} KDA</div></div><div class="g">${m.n}판</div><div class="wr2" style="color:${m.w / m.n >= .5 ? 'var(--win)' : 'var(--muted)'}">${pct(m.w / m.n)}</div></li>`).join('')}</ul></section>
+    </aside>
+    <div class="stack">
+      <section class="card summary">
+        <div class="donut"><span class="d" style="background:conic-gradient(var(--win) ${w * 360}deg, color-mix(in srgb, var(--lose) 40%, transparent) 0)"><span>${pct(w)}</span></span>
+          <div><div class="rec">${r.games}전 ${r.wins}승 ${r.games - r.wins}패</div><div class="k">KDA <b style="color:var(--strong)">${kdaTxt(r.kda)}</b></div><div class="k">${['킬', '데스', '어시'].map(k => (sum(r.rs, k) / r.games).toFixed(1)).join(' / ')}</div></div></div>
+        <div><div class="k" style="margin-bottom:10px">모스트 3</div><div class="most3">${r.most.slice(0, 3).map(m => `<div>${champ(m.c)}<span><b style="color:${m.w / m.n >= .5 ? 'var(--win)' : 'var(--text)'}">${pct(m.w / m.n)}</b><small>${m.n}판 · ${kdaTxt(m.kda)}</small></span></div>`).join('')}</div></div>
+        <div><div class="k" style="margin-bottom:10px">내전 평균과 비교</div><div class="vs-avg">${vs}</div></div>
+      </section>
+      <div class="games">${games}</div>
+      <p class="note">초안: 티어 배지는 미리보기 값입니다. "팀 내 최고 KDA"는 OP 점수 대신 쓰는 임시 배지입니다.</p>
+    </div>
+  </div>`;
+}
+
+function render() {
+  document.documentElement.dataset.theme = state.theme;
+  document.querySelectorAll('[data-theme-set]').forEach(b => b.setAttribute('aria-pressed', b.dataset.themeSet === state.theme));
+  document.querySelectorAll('[data-view-set]').forEach(b => b.setAttribute('aria-pressed', b.dataset.viewSet === state.view));
+  document.getElementById('app').innerHTML = state.view === 'rank' ? rankView() : playerView();
+}
+
+document.addEventListener('click', e => {
+  const t = e.target.closest('[data-theme-set],[data-view-set],[data-sort],[data-lane],tr[data-id],[data-view]');
+  if (!t) return;
+  if (t.dataset.themeSet) state.theme = t.dataset.themeSet;
+  if (t.dataset.viewSet) state.view = t.dataset.viewSet;
+  if (t.dataset.sort) state.sort = t.dataset.sort;
+  if (t.dataset.lane) state.lane = t.dataset.lane;
+  if (t.dataset.id) { state.id = t.dataset.id; state.view = 'player'; scrollTo(0, 0); }
+  if (t.dataset.view) { e.preventDefault(); state.view = t.dataset.view; }
+  render();
+});
+document.addEventListener('keydown', e => {
+  if (e.key === '/' && document.activeElement.id !== 'q') { e.preventDefault(); document.getElementById('q').focus(); }
+  if (e.key === 'Enter' && e.target.matches('tr[data-id]')) e.target.click();
+  if (['1', '2', '3'].includes(e.key) && document.activeElement.id !== 'q') { state.theme = ['navy', 'crimson', 'light'][e.key - 1]; render(); }
+});
+document.getElementById('q').addEventListener('input', e => { state.q = e.target.value; state.view = 'rank'; render(); });
+
+const params = new URLSearchParams(location.search);
+state.theme = params.get('theme') ?? state.theme; state.view = params.get('view') ?? state.view;
+Promise.all([Promise.all(['matches', 'players'].map(n => fetch(`../../../data/${n}.json`).then(r => r.json()))), loadIcons()])
+  .then(([[m, p]]) => { M = m; P = p; build(); render(); });
+</script>
+</body>
+</html>
