@@ -463,6 +463,8 @@ function playerDetail(id) {
 const LANE_KEY = 'njv.lanes';
 const picked = new Set(); // 넣은 순서 = 칸 순서
 let extraIds = [], teamResult = null, pickQuery = '', sel = null, editId = null, pasteOpen = false;
+// 화면에 마지막으로 그린 블루 승률. 다시 그릴 때 이 값에서 새 값까지 막대를 움직인다(통째로 다시 그려서 CSS 전환만으로는 안 움직인다).
+let shownP = 0.5;
 let lanePrefs = {};
 try { lanePrefs = JSON.parse(localStorage.getItem(LANE_KEY)) ?? {}; } catch {}
 
@@ -572,7 +574,7 @@ function buildView() {
       ${pageHead('팀 짜기', sel ? '바꿀 상대를 누르세요. 같은 사람을 다시 누르면 취소됩니다.' : '두 사람을 차례로 누르면 자리를 바꿉니다. 예상 승률이 바로 다시 계산됩니다.')}
       ${notice}
       <section class="card tb-result" id="res">
-        <div class="vs"><b class="l blue num">${pct(r.p)}</b><div class="track"><span class="b" style="width:${r.p * 100}%"></span><span class="r" style="flex:1"></span></div><b class="red num">${pct(1 - r.p)}</b></div>
+        <div class="vs"><b class="l blue num">${pct(shownP)}</b><div class="track"><span class="b" style="width:${shownP * 100}%"></span><span class="r" style="flex:1"></span></div><b class="red num">${pct(1 - shownP)}</b></div>
         <div class="tb-sum">예상 승률 · ${summary(r)}</div>
         ${mirror(r)}
       </section>
@@ -593,6 +595,24 @@ function buildView() {
       `<button class="btn" data-act="build" ${isFull() ? '' : 'disabled'}>팀 짜기</button>`)}`;
 }
 
+function animateBar() {
+  const bar = app.querySelector('.tb-result .track .b');
+  if (!bar || !teamResult) return;
+  const from = shownP, to = teamResult.p, [bl, rd] = app.querySelectorAll('.tb-result .vs > b');
+  shownP = to;
+  const show = v => { bl.textContent = pct(v); rd.textContent = pct(1 - v); };
+  if (from === to || matchMedia('(prefers-reduced-motion: reduce)').matches) { bar.style.width = `${to * 100}%`; show(to); return; }
+  bar.getBoundingClientRect(); // 시작 너비를 먼저 그려야 전환이 걸린다
+  bar.style.width = `${to * 100}%`;
+  const t0 = performance.now(), D = 500;
+  const step = now => {
+    const k = Math.min(1, (now - t0) / D);
+    show(from + (to - from) * (1 - (1 - k) ** 3)); // CSS 쪽 cubic-bezier(.33,1,.68,1)과 같은 감속
+    if (k < 1) requestAnimationFrame(step);
+  };
+  requestAnimationFrame(step);
+}
+
 function toast(msg) {
   let t = document.getElementById('toast');
   if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
@@ -608,7 +628,7 @@ app.addEventListener('click', e => {
   const b = onBuild() && e.target.closest('[data-act]');
   if (!b) return;
   const { act, id } = b.dataset;
-  const reset = () => { teamResult = null; sel = null; };
+  const reset = () => { teamResult = null; sel = null; shownP = 0.5; };
   if (act === 'pick') {
     if (picked.has(id)) { picked.delete(id); if (editId === id) editId = null; }
     else if (!isFull()) picked.add(id);
@@ -634,6 +654,7 @@ app.addEventListener('click', e => {
   } else if (act === 'build') {
     teamResult = buildTeams([...picked].map(poolOf)); sel = null; editId = null;
     app.innerHTML = buildView();
+    animateBar();
     document.getElementById('res').scrollIntoView({ block: 'start' });
     return;
   } else if (act === 'unbuild') reset();
@@ -654,6 +675,7 @@ app.addEventListener('click', e => {
   } else return;
   const y = scrollY;
   app.innerHTML = buildView();
+  animateBar();
   scrollTo(0, y);
 });
 app.addEventListener('input', e => {

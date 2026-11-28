@@ -350,7 +350,8 @@ details > summary { cursor: pointer; color: var(--muted); margin: var(--s6) 0 va
 /* 결과: 라인 맞대결 판. 두 사람을 눌러 자리를 바꾼다 */
 .tb-narrow { max-width: 640px; margin: 0 auto; }
 .tb-result { margin-bottom: var(--s4); scroll-margin-top: 72px; }
-.tb-result .vs .track span { transition: width .35s ease; }
+.tb-result .vs .track span { transition: width .5s cubic-bezier(.33, 1, .68, 1); }
+@media (prefers-reduced-motion: reduce) { .tb-result .vs .track span { transition: none; } }
 .tb-result .vs b { font-size: var(--fs-4); }
 .tb-sum { text-align: center; color: var(--muted); font-size: var(--fs-1); margin: var(--s1) 0 var(--s3); }
 .mhead, .mrow { display: grid; grid-template-columns: 1fr 44px 1fr; gap: 6px; }
