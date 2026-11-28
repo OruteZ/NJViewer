@@ -21,15 +21,20 @@ jobs:
 
       - run: python3 fetch_sheet.py
 
-      - name: 바뀌었으면 커밋하고 Pages 다시 빌드
+      - name: 바뀌었으면 커밋, Pages 다시 빌드(수동 실행은 항상)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           git add data
-          if git diff --cached --quiet; then echo "변경 없음"; exit 0; fi
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git commit -m "데이터 갱신 $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')"
-          git push
+          if git diff --cached --quiet; then
+            echo "변경 없음"
+            # 정시 실행은 여기서 끝. 수동 실행은 데이터가 그대로여도 사이트를 다시 배포한다.
+            [ "${{ github.event_name }}" = workflow_dispatch ] || exit 0
+          else
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "데이터 갱신 $(TZ=Asia/Seoul date '+%Y-%m-%d %H:%M')"
+            git push
+          fi
           # GITHUB_TOKEN으로 한 푸시는 Pages 빌드를 안 띄울 수 있어서 직접 요청한다.
           gh api -X POST "repos/${{ github.repository }}/pages/builds"
