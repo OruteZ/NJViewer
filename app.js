@@ -459,118 +459,207 @@ function playerDetail(id) {
 
 // ---------- 팀 짜기 ----------
 // 편성은 rating.js의 buildTeams(μ, σ 기준). 순위표 점수(μ − 3σ)는 쓰지 않는다. 근거: docs/statistics/06-team-balance.md
-// 선호 라인은 데이터에 없어서 이 브라우저에 기억한다. 기본값은 가장 많이 한 라인(자동 추정).
+// 선호 라인은 데이터에 없어서 이 브라우저에 기억한다. 기본값은 남는데 감(아무 라인).
 const LANE_KEY = 'njv.lanes';
-const picked = new Set();
-let extraIds = [], teamResult = null, pickQuery = '';
+const picked = new Set(); // 넣은 순서 = 칸 순서
+let extraIds = [], teamResult = null, pickQuery = '', sel = null, editId = null, pasteOpen = false;
 let lanePrefs = {};
 try { lanePrefs = JSON.parse(localStorage.getItem(LANE_KEY)) ?? {}; } catch {}
 
-function prefOf(id) {
-  if (lanePrefs[id]) return lanePrefs[id];
-  return [laneCounts(pg.get(id) ?? [])[0]?.[0] ?? '', ''];
-}
-
-function setPref(id, which, lane) {
-  const p = [...prefOf(id)];
-  p[which] = lane;
-  if (p[0] === p[1]) p[1 - which] = '';
-  lanePrefs[id] = p;
+const short = id => String(id).split('#')[0];
+const prefOf = id => lanePrefs[id] ?? ['', ''];
+// 누른 순서대로 주, 부. 고른 라인을 다시 누르면 빠지고, 주가 있으면 새 라인이 부를 바꾼다.
+function tapLane(id, l) {
+  let p = prefOf(id).filter(Boolean);
+  p = p.includes(l) ? p.filter(x => x !== l) : [...p.slice(0, 1), l];
+  lanePrefs[id] = [p[0] ?? '', p[1] ?? ''];
   try { localStorage.setItem(LANE_KEY, JSON.stringify(lanePrefs)); } catch {}
 }
-
 const poolOf = id => ({ id, ...(ratings.get(id) ?? { mu: MU, sigma: SIGMA }), lanes: prefOf(id).filter(Boolean) });
+const penOf = (id, lane) => lanePenalty(poolOf(id), lane);
+const isFull = () => picked.size === 10;
+const pickIds = () => [...[...pg].sort((a, b) => b[1].length - a[1].length).map(([id]) => id), ...extraIds];
 
-function laneSelect(id, which) {
-  const cur = prefOf(id)[which];
-  return `<select data-pref="${which}" data-id="${esc(id)}" aria-label="${which ? '부라인' : '주라인'}">
-    <option value="">${which ? '없음' : '상관없음'}</option>${LANES.map(l => `<option ${cur === l ? 'selected' : ''}>${l}</option>`).join('')}</select>`;
+// 손으로 자리를 바꾼 뒤 승률과 감점을 다시 계산한다.
+function recompute(r) {
+  const eff = t => t.map(x => { const p = poolOf(x.id); return { mu: p.mu - lanePenalty(p, x.lane), sigma: p.sigma }; });
+  r.p = predictWin(eff(r.blue), eff(r.red));
+  r.penalty = [...r.blue, ...r.red].reduce((s, x) => s + penOf(x.id, x.lane), 0);
 }
 
-function teamCard(team, s) {
-  const rows = team.map(({ id, lane }) => {
-    const p = poolOf(id), pen = lanePenalty(p, lane);
-    const note = pen === 0 ? '' : `<span class="tag ${pen === SUB_PENALTY ? 'sub' : 'off'}">${pen === SUB_PENALTY ? '부라인' : '선호 밖'}</span>`;
-    return `<tr><td>${esc(lane)}</td><td>${rid(id)} ${note}</td></tr>`;
-  }).join('');
-  return `<div class="card team-card stripe side-${s === '블루' ? 'blue' : 'red'}"><h3>${sideTag(s)}</h3><table><tbody>${rows}</tbody></table></div>`;
+const laneChips = id => {
+  const [a, b] = prefOf(id);
+  return `<span class="lchips" role="group" aria-label="${esc(short(id))} 라인">${LANES.map(l =>
+    `<button class="lc${a === l ? ' main' : b === l ? ' sub' : ''}" data-act="lane" data-id="${esc(id)}" data-lane="${l}" aria-pressed="${a === l || b === l}">${l}${a === l ? '<sup>주</sup>' : b === l ? '<sup>부</sup>' : ''}</button>`).join('')}</span>`;
+};
+
+function meter() {
+  const c = Object.fromEntries(LANES.map(l => [l, 0]));
+  let any = 0;
+  for (const id of picked) { const a = prefOf(id)[0]; a ? c[a]++ : any++; }
+  const over = LANES.filter(l => c[l] > 2);
+  const note = over.length
+    ? `<p class="meter-note warn">${over.map(l => `${l} 주라인 ${c[l]}명`).join(', ')}. 라인마다 한 팀에 1명이라 ${over.reduce((s, l) => s + c[l] - 2, 0)}명은 다른 라인으로 갑니다.</p>`
+    : `<p class="meter-note">주라인 기준. 라인마다 2명이면 모두 주라인에 갑니다.${any ? ` 남는데 감 ${any}명.` : ''}</p>`;
+  return `<div class="meter">${LANES.map(l => `<div class="${c[l] === 2 ? 'ok' : c[l] > 2 ? 'over' : ''}"><b class="num">${c[l]}</b><small>${l}</small></div>`).join('')}</div>${note}`;
+}
+
+// 빈 자리는 한 줄로 접는다. 10칸을 다 그리면 폰에서 이름 칩이 첫 화면 밖으로 밀린다.
+function slots() {
+  const ids = [...picked], cells = [];
+  ids.forEach((id, i) => {
+    const [a, b] = prefOf(id), open = editId === id;
+    cells.push(`<div class="slot fill${open ? ' edit' : ''}">
+      <button class="slot-btn" data-act="edit" data-id="${esc(id)}" aria-expanded="${open}" title="${esc(id)} · 눌러서 라인 수정">
+        <span class="nm">${esc(short(id))}</span><span class="sl${a ? '' : ' none'}">${a ? `${a}${b ? `·${b}` : ''}` : '남는데 감'}</span></button>
+      <button class="x" data-act="pick" data-id="${esc(id)}" aria-label="${esc(short(id))} 빼기">×</button></div>`);
+    // 편집기는 그 줄(2칸) 바로 아래에 붙인다
+    if ((i % 2 === 1 || i === ids.length - 1) && ids.slice(i - i % 2, i + 1).includes(editId))
+      cells.push(`<div class="editor"><p><b>${esc(short(editId))}</b> 라인. 누른 순서대로 주, 부. 다시 누르면 빠집니다.</p>${laneChips(editId)}</div>`);
+  });
+  if (ids.length < 10) cells.push(`<div class="slot rest">빈 자리 ${10 - ids.length}칸 · 이름을 누르면 채워집니다</div>`);
+  return `<div class="slots">${cells.join('')}</div>`;
+}
+
+const hideBy = id => pickQuery && !String(id).toLowerCase().includes(pickQuery.toLowerCase()) ? ' hidden' : '';
+function nameChip(id) {
+  const n = pg.get(id)?.length ?? 0;
+  return `<button class="pc${hideBy(id)}" data-act="pick" data-id="${esc(id)}" data-name="${esc(String(id).toLowerCase())}" ${isFull() ? 'disabled' : ''} title="${esc(id)}"><span class="t">${esc(short(id))}</span><small class="num">${n ? `${n}판` : '신규'}</small></button>`;
+}
+
+const pool = () => `<div class="pool">
+  <div class="ptools">
+    <input class="input" id="pickq" type="search" placeholder="이름 검색" value="${esc(pickQuery)}" autocomplete="off" aria-label="이름 검색">
+    <button class="btn ghost" data-act="last">지난 경기 10명</button>
+    <button class="btn ghost" data-act="paste" aria-expanded="${pasteOpen}">명단 붙여넣기</button>
+    ${picked.size ? '<button class="btn ghost" data-act="clear">비우기</button>' : ''}
+  </div>
+  ${pasteOpen ? `<div class="paste"><textarea class="input" id="pasteBox" placeholder="디스코드 참가자 명단을 그대로 붙여 넣으세요. 이름이 들어 있으면 찾아 고릅니다." aria-label="참가자 명단"></textarea>
+    <button class="btn" data-act="pasteGo">찾아서 고르기</button></div>` : ''}
+  <div class="chips">${pickIds().filter(id => !picked.has(id)).map(nameChip).join('')}</div>
+  <div class="row add-id">
+    <input class="input" id="newId" placeholder="새 인원 라이엇 ID (이름#태그)" autocomplete="off" aria-label="새 인원 라이엇 ID">
+    <button class="btn ghost" data-act="add">추가</button>
+  </div></div>`;
+
+const dots = () => `<div class="dots" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${i < picked.size ? 'on' : ''}"></i>`).join('')}</div>`;
+const dock = (left, right) => `<div class="dock"><div class="grow">${left}</div>${right}</div>`;
+
+const tagOf = (id, lane) => { const p = penOf(id, lane); return p ? `<span class="tag ${p === SUB_PENALTY ? 'sub' : 'off'}">${p === SUB_PENALTY ? '부라인' : '선호 밖'}</span>` : ''; };
+function summary(r) {
+  const all = [...r.blue, ...r.red];
+  const sub = all.filter(x => penOf(x.id, x.lane) === SUB_PENALTY).length, off = all.filter(x => penOf(x.id, x.lane) === OFF_PENALTY).length;
+  return !sub && !off ? '10명 모두 원하는 라인' : [sub && `부라인 ${sub}명`, off && `선호 밖 ${off}명`].filter(Boolean).join(' · ');
+}
+
+// buildTeams가 팀을 라인 순으로 정렬해 주므로 i번째 = LANES[i]. 자리를 바꿔도 라인은 그대로, 사람만 바뀐다.
+function mirror(r) {
+  const who = (side, i) => {
+    const x = r[side][i], on = sel?.side === side && sel.i === i;
+    return `<button class="mwho ${side === 'blue' ? 'b' : 'r'}${on ? ' sel' : ''}" data-act="swap" data-side="${side}" data-i="${i}" aria-pressed="${on}" title="${esc(x.id)}"><span class="nm">${esc(short(x.id))}</span>${tagOf(x.id, x.lane)}</button>`;
+  };
+  return `<div class="mhead">${sideTag('블루')}<span></span>${sideTag('레드')}</div>
+    <div class="mirror">${LANES.map((l, i) => `<div class="mrow">${who('blue', i)}<span class="mln">${l}</span>${who('red', i)}</div>`).join('')}</div>`;
 }
 
 function buildView() {
-  const ids = [...[...pg].sort((a, b) => b[1].length - a[1].length).map(([id]) => id), ...extraIds];
-  const full = picked.size === 10;
-  const rows = ids.map(id => {
-    const n = pg.get(id)?.length ?? 0, on = picked.has(id);
-    const hide = pickQuery && !String(id).toLowerCase().includes(pickQuery.toLowerCase());
-    return `<tr class="${on ? 'picked' : ''}${hide ? ' hidden' : ''}" data-name="${esc(String(id).toLowerCase())}">
-      <td><label class="check"><input type="checkbox" data-pick="${esc(id)}" ${on ? 'checked' : ''} ${!on && full ? 'disabled' : ''} aria-label="${esc(id)} 선택"></label></td>
-      <td class="sticky">${rid(id)}</td><td class="r">${n ? `${n}판` : '<span class="muted">신규</span>'}</td>
-      <td>${laneSelect(id, 0)}</td><td>${laneSelect(id, 1)}</td></tr>`;
-  }).join('');
-
-  let result = '';
+  const notice = games.length < 30 ? `<p class="notice">경기가 ${games.length}판뿐이라 예측 정확도가 낮습니다. 지금은 무작위로 나누는 것과 큰 차이가 없습니다.</p>` : '';
+  const foot = `<p class="muted small">선호 라인은 이 브라우저에만 저장됩니다. 기본값은 "남는데 감"입니다.
+    "다시 짜기"는 비슷하게 균형 잡힌 조합 중 다른 것을 고릅니다.</p>`;
   if (teamResult) {
-    const { blue, red, p, penalty } = teamResult;
-    result = `<section class="card build-result">
-      <div class="vs"><b class="l blue num">${pct(p)}</b>
-        <div class="track"><span class="b" style="width:${p * 100}%"></span><span class="r" style="flex:1"></span></div>
-        <b class="red num">${pct(1 - p)}</b></div>
-      <div class="muted small" style="text-align:center;margin:4px 0 12px">예상 승률 · ${penalty ? `라인 감점 ${penalty}점(부라인·선호 밖 배정 포함)` : '전원 주라인 배정'}</div>
-      <div class="grid2">${teamCard(blue, '블루')}${teamCard(red, '레드')}</div>
-    </section>`;
+    const r = teamResult;
+    return `<div class="tb-narrow">
+      ${pageHead('팀 짜기', sel ? '바꿀 상대를 누르세요. 같은 사람을 다시 누르면 취소됩니다.' : '두 사람을 차례로 누르면 자리를 바꿉니다. 예상 승률이 바로 다시 계산됩니다.')}
+      ${notice}
+      <section class="card tb-result" id="res">
+        <div class="vs"><b class="l blue num">${pct(r.p)}</b><div class="track"><span class="b" style="width:${r.p * 100}%"></span><span class="r" style="flex:1"></span></div><b class="red num">${pct(1 - r.p)}</b></div>
+        <div class="tb-sum">예상 승률 · ${summary(r)}</div>
+        ${mirror(r)}
+      </section>
+      ${foot}</div>
+      ${dock('<div class="row tb-acts"><button class="btn ghost" data-act="unbuild">고치기</button><button class="btn ghost" data-act="build">다시 짜기</button></div>',
+        '<button class="btn" data-act="copy">디스코드용 복사</button>')}`;
   }
-
   return `
-    ${pageHead(`팀 짜기 <span class="small num">${picked.size}/10명</span>`, '10명을 고르고 주·부라인을 정하면 예상 승률이 50%에 가까운 5:5를 찾습니다',
-      `<button class="btn ghost" data-act="clear" ${picked.size ? '' : 'disabled'}>선택 해제</button>
-      <button class="btn" data-act="build" ${full ? '' : 'disabled'}>${teamResult ? '다시 짜기' : '팀 짜기'}</button>`)}
-    ${games.length < 30 ? `<p class="notice">경기가 ${games.length}판뿐이라 예측 정확도가 낮습니다. 지금은 무작위로 나누는 것과 큰 차이가 없습니다.</p>` : ''}
-    ${result}
-    <div class="pick-tools">
-      <input class="input" id="pickq" type="search" placeholder="인원 검색" value="${esc(pickQuery)}" autocomplete="off" aria-label="인원 검색">
-      <button class="btn ghost" data-act="last">지난 경기 10명</button>
+    ${pageHead('팀 짜기', '이름을 누르면 "오늘 10명" 칸에 들어갑니다. 칸을 누르면 라인을 고칩니다. 짠 뒤에는 자리를 직접 바꿀 수 있습니다.')}
+    ${notice}
+    <div class="cboard">
+      <div class="cside"><section class="card"><h2>오늘 10명 <span class="num muted small">${picked.size}/10</span></h2>${slots()}
+        <div class="tb-meter">${meter()}</div></section></div>
+      ${pool()}
     </div>
-    <div class="scroll"><table class="picklist">
-      <thead><tr><th><span class="small">선택</span></th><th class="sticky">인원</th><th class="r">판</th><th>주라인</th><th>부라인</th></tr></thead>
-      <tbody>${rows}</tbody></table></div>
-    <div class="row" style="margin-top:var(--s3)">
-      <input class="input" id="newId" placeholder="새 인원 라이엇 ID (이름#태그)" autocomplete="off" style="flex:1;max-width:320px">
-      <button class="btn ghost" data-act="add">추가</button>
-    </div>
-    <p class="muted small">선호 라인은 이 브라우저에만 저장됩니다. 기본값은 경기 기록에서 가장 많이 한 라인(자동 추정)입니다.
-      "다시 짜기"는 비슷하게 균형 잡힌 조합 중 다른 것을 고릅니다.</p>`;
+    ${foot}
+    ${dock(`<span class="count num">${picked.size}/10</span> <span class="muted small">명 골랐음</span>${dots()}`,
+      `<button class="btn" data-act="build" ${isFull() ? '' : 'disabled'}>팀 짜기</button>`)}`;
+}
+
+function toast(msg) {
+  let t = document.getElementById('toast');
+  if (!t) { t = document.createElement('div'); t.id = 'toast'; t.className = 'toast'; t.setAttribute('role', 'status'); document.body.append(t); }
+  t.textContent = msg;
+  t.classList.add('show');
+  clearTimeout(toast.h);
+  toast.h = setTimeout(() => t.classList.remove('show'), 1600);
 }
 
 // 첫 화면(주소 없음)이 팀 짜기다. #/build는 예전 링크.
 const onBuild = () => ['', '#', '#/', '#/build'].includes(location.hash);
 app.addEventListener('click', e => {
-  const act = onBuild() && e.target.closest('[data-act]')?.dataset.act;
-  if (!act) return;
-  if (act === 'build') teamResult = buildTeams([...picked].map(poolOf));
-  if (act === 'clear') { picked.clear(); teamResult = null; }
-  if (act === 'last') {
+  const b = onBuild() && e.target.closest('[data-act]');
+  if (!b) return;
+  const { act, id } = b.dataset;
+  const reset = () => { teamResult = null; sel = null; };
+  if (act === 'pick') {
+    if (picked.has(id)) { picked.delete(id); if (editId === id) editId = null; }
+    else if (!isFull()) picked.add(id);
+    reset();
+  } else if (act === 'lane') { tapLane(id, b.dataset.lane); reset(); }
+  else if (act === 'edit') editId = editId === id ? null : id;
+  else if (act === 'clear') { picked.clear(); editId = null; reset(); }
+  else if (act === 'last') {
     const m = matches.at(-1);
-    picked.clear(); teamResult = null;
-    for (const id of [...m['블루 팀'].split(', '), ...m['레드 팀'].split(', ')]) picked.add(id);
-  }
-  if (act === 'add') {
-    const id = document.getElementById('newId').value.trim();
-    if (id && !extraIds.includes(id) && !pg.has(id)) extraIds.push(id);
-  }
+    picked.clear(); editId = null; reset();
+    for (const x of [...m['블루 팀'].split(', '), ...m['레드 팀'].split(', ')]) picked.add(x);
+    toast('지난 경기 10명을 골랐습니다');
+  } else if (act === 'paste') pasteOpen = !pasteOpen;
+  else if (act === 'pasteGo') {
+    const text = idKey(document.getElementById('pasteBox').value);
+    let hit = 0;
+    for (const x of pickIds()) if (!picked.has(x) && !isFull() && text.includes(idKey(short(x)))) { picked.add(x); hit++; }
+    pasteOpen = false; reset();
+    toast(hit ? `${hit}명을 찾아 골랐습니다` : '찾은 이름이 없습니다');
+  } else if (act === 'add') {
+    const v = document.getElementById('newId').value.trim();
+    if (v && !extraIds.includes(v) && !pg.has(v)) extraIds.push(v);
+  } else if (act === 'build') {
+    teamResult = buildTeams([...picked].map(poolOf)); sel = null; editId = null;
+    app.innerHTML = buildView();
+    document.getElementById('res').scrollIntoView({ block: 'start' });
+    return;
+  } else if (act === 'unbuild') reset();
+  else if (act === 'copy') {
+    const r = teamResult, line = t => LANES.map(l => `${l} ${short(t.find(x => x.lane === l).id)}`).join(' / ');
+    const text = `[내전 팀] 예상 승률 블루 ${pct(r.p)} : ${pct(1 - r.p)} 레드\n블루  ${line(r.blue)}\n레드  ${line(r.red)}`;
+    (navigator.clipboard?.writeText(text) ?? Promise.reject()).then(() => toast('복사했습니다. 디스코드에 붙여 넣으세요'), () => toast('복사하지 못했습니다'));
+    return;
+  } else if (act === 'swap') {
+    const cur = { side: b.dataset.side, i: +b.dataset.i };
+    if (!sel) sel = cur;
+    else if (sel.side === cur.side && sel.i === cur.i) sel = null;
+    else {
+      const A = teamResult[sel.side][sel.i], B = teamResult[cur.side][cur.i];
+      [A.id, B.id] = [B.id, A.id];
+      recompute(teamResult); sel = null;
+    }
+  } else return;
+  const y = scrollY;
   app.innerHTML = buildView();
+  scrollTo(0, y);
 });
 app.addEventListener('input', e => {
   if (e.target.id !== 'pickq') return;
   pickQuery = e.target.value.trim();
-  for (const tr of document.querySelectorAll('.picklist tbody tr')) tr.classList.toggle('hidden', !!pickQuery && !tr.dataset.name.includes(pickQuery.toLowerCase()));
-});
-app.addEventListener('change', e => {
-  if (!onBuild()) return;
-  const t = e.target;
-  if (t.dataset.pick) { t.checked ? picked.add(t.dataset.pick) : picked.delete(t.dataset.pick); teamResult = null; }
-  else if (t.dataset.pref) { setPref(t.dataset.id, +t.dataset.pref, t.value); teamResult = null; }
-  else return;
-  app.innerHTML = buildView();
+  for (const el of app.querySelectorAll('.chips [data-name]')) el.classList.toggle('hidden', !!pickQuery && !el.dataset.name.includes(pickQuery.toLowerCase()));
 });
 
 // ---------- 테마 ----------

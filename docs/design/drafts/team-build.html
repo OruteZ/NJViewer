@@ -1,0 +1,516 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>팀 짜기 개편 제안 · 초안 4개</title>
+<link rel="stylesheet" href="../../../style.css">
+<style>
+/* 제안서 문서 */
+.doc { max-width: 1080px; }
+.doc > h2 { margin-top: var(--s8); padding-top: var(--s4); border-top: 1px solid var(--line); }
+.doc p, .doc li { line-height: 1.65; }
+.lede { color: var(--muted); margin: var(--s2) 0 0; }
+.diag { display: grid; grid-template-columns: 240px 1fr; gap: var(--s6); align-items: start; }
+.diag img { width: 100%; border-radius: var(--r-card); border: 1px solid var(--line); }
+.diag figcaption { color: var(--muted); font-size: var(--fs-1); margin-top: var(--s1); }
+.diag ol { margin: 0; padding-left: 1.3em; }
+.diag li + li { margin-top: var(--s2); }
+.diag b { color: var(--strong); }
+.fixes { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: var(--s3); }
+.fixes .card b { display: block; color: var(--strong); margin-bottom: var(--s1); }
+.fixes .card { font-size: 13px; }
+@media (max-width: 720px) { .diag { grid-template-columns: 1fr; } .diag figure { max-width: 240px; } }
+
+/* 초안 선택 바 */
+.switch { position: sticky; top: 0; z-index: 5; display: flex; flex-wrap: wrap; gap: var(--s2); align-items: center; padding: var(--s3) 0; background: var(--bg); }
+.seg { display: inline-flex; padding: 3px; border: 1px solid var(--line); border-radius: var(--r-btn); background: var(--panel); }
+.seg button { border: 0; background: none; padding: 6px 12px; border-radius: 6px; cursor: pointer; color: var(--muted); font-weight: 600; }
+.seg button[aria-pressed="true"] { background: var(--accent); color: #fff; }
+.switch .gap { flex: 1; }
+.pitch { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s3) var(--s6); margin: var(--s2) 0 var(--s4); }
+.pitch h3 { grid-column: 1 / -1; font-size: var(--fs-4); }
+.pitch .one { grid-column: 1 / -1; margin: 0; }
+.pitch ul { margin: 0; padding-left: 1.2em; font-size: 13px; }
+.pitch .k { font-size: var(--fs-1); font-weight: 700; color: var(--muted); margin-bottom: var(--s1); }
+@media (max-width: 720px) { .pitch { grid-template-columns: 1fr; } }
+
+/* 기기 틀 */
+.stage { display: flex; justify-content: center; padding: var(--s6) 0; border-radius: var(--r-card); background: repeating-linear-gradient(45deg, transparent 0 10px, color-mix(in srgb, var(--line) 35%, transparent) 10px 11px); }
+.device { position: relative; container-type: inline-size; width: 390px; height: 780px; overflow: auto; background: var(--bg); border: 1px solid var(--line); border-radius: 28px; box-shadow: 0 10px 40px #0005; }
+.device.pc { width: 100%; height: 720px; border-radius: var(--r-card); }
+.screen { padding: var(--s4) var(--s4) 0; min-height: 100%; display: flex; flex-direction: column; }
+.screen > .body { flex: 1; padding-bottom: var(--s4); }
+.screen h1 { font-size: var(--fs-4); }
+.sub-h { color: var(--muted); font-size: var(--fs-1); margin: 2px 0 var(--s3); }
+.hidden { display: none !important; }
+.tools { display: flex; gap: var(--s2); margin-bottom: var(--s3); flex-wrap: wrap; }
+.tools .input { flex: 1 1 140px; min-width: 0; }
+.btn.sm { height: 32px; padding: 0 var(--s3); font-size: 13px; }
+
+/* 아래 고정 바 */
+.dock { position: sticky; bottom: 0; z-index: 3; margin: 0 calc(-1 * var(--s4)); padding: var(--s3) var(--s4) calc(var(--s3) + 4px); display: flex; gap: var(--s3); align-items: center; background: color-mix(in srgb, var(--panel) 94%, transparent); backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
+.dock .count { font-weight: 800; color: var(--strong); font-size: var(--fs-3); }
+.dock .grow { flex: 1; min-width: 0; }
+.dock .btn { height: 44px; padding: 0 var(--s4); font-size: var(--fs-3); }
+.dots { display: flex; gap: 4px; margin-top: 4px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); }
+.dots i.on { background: var(--accent); border-color: var(--accent); }
+
+/* 라인 칩: 누른 순서대로 주, 부 */
+.lchips { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.lc { position: relative; min-width: 44px; height: 32px; padding: 0 var(--s2); border-radius: var(--r-chip); border: 1px solid var(--line); background: var(--panel-2); color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; }
+.lc.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+.lc.sub { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); }
+.lc sup { font-size: 9px; margin-left: 2px; }
+
+/* A: 목록 */
+.plist { border: 1px solid var(--line); border-radius: var(--r-card); background: var(--panel); }
+.prow { padding: var(--s2) var(--s3); border-bottom: 1px solid var(--line); }
+.prow:last-child { border-bottom: 0; }
+.prow.on { background: var(--accent-bg); }
+.prow .pick { all: unset; box-sizing: border-box; display: grid; grid-template-columns: 24px 1fr auto; gap: var(--s3); align-items: center; width: 100%; min-height: 40px; cursor: pointer; }
+.prow .pick:focus-visible { box-shadow: var(--focus); border-radius: var(--r-chip); }
+.box { width: 20px; height: 20px; border-radius: 5px; border: 2px solid var(--muted); display: grid; place-items: center; color: #fff; font-size: 13px; font-weight: 900; }
+.on .box { background: var(--accent); border-color: var(--accent); }
+.prow .nm { font-weight: 600; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.prow .n { color: var(--muted); font-size: 13px; text-align: right; }
+.prow .n small { display: block; font-size: 11px; }
+.prow .lchips { margin: var(--s1) 0 var(--s1) 36px; }
+.prow.full:not(.on) { opacity: .45; }
+
+/* 결과 */
+.result { margin-bottom: var(--s4); }
+.result .sum { text-align: center; color: var(--muted); font-size: var(--fs-1); margin: var(--s1) 0 var(--s3); }
+.vs .track span { transition: width .35s ease; }
+.vs b { font-size: var(--fs-4); }
+.teams { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s2); }
+.tbox { border: 1px solid var(--line); border-radius: var(--r-btn); padding: var(--s2) var(--s3); background: var(--panel-2); }
+.tbox.blue { box-shadow: inset 3px 0 var(--blue); }
+.tbox.red { box-shadow: inset 3px 0 var(--red); }
+.tbox ol { list-style: none; margin: var(--s2) 0 0; padding: 0; }
+.tbox li { display: grid; grid-template-columns: 2.6em 1fr; gap: 0 var(--s2); padding: 5px 0; border-top: 1px solid var(--line); font-size: 13px; }
+.tbox .ln { color: var(--muted); }
+.tbox .nm { color: var(--strong); font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tbox .tag { grid-column: 2; justify-self: start; margin-top: 2px; }
+.ract { display: flex; gap: var(--s2); margin-top: var(--s3); }
+.ract { flex-wrap: wrap; }
+.ract .btn { flex: 1; }
+.ract [data-act=copy] { flex-basis: 100%; order: -1; }
+
+/* B: 단계 */
+.steps { display: flex; gap: var(--s1); margin-bottom: var(--s4); }
+.steps span { flex: 1; padding: 6px 0; text-align: center; font-size: var(--fs-1); font-weight: 700; color: var(--muted); border-bottom: 3px solid var(--line); }
+.steps span.cur { color: var(--strong); border-color: var(--accent); }
+.steps span.done { color: var(--text); border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+textarea.input { width: 100%; height: 96px; padding: var(--s2); resize: vertical; }
+.paste { margin-bottom: var(--s3); }
+.lrow { display: grid; gap: var(--s1); padding: var(--s3) 0; border-bottom: 1px solid var(--line); }
+.lrow .nm { font-weight: 700; color: var(--strong); }
+
+/* 이름 칩 (B, C, D) */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.pc { display: inline-flex; align-items: baseline; gap: 6px; height: 40px; padding: 0 var(--s3); border-radius: 20px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-weight: 600; cursor: pointer; align-items: center; max-width: 100%; }
+.pc small { color: var(--muted); font-weight: 500; font-size: 11px; }
+.pc.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.pc.on small { color: #fff; opacity: .8; }
+.pc:disabled { opacity: .4; cursor: default; }
+.pc .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 라인 분포 */
+.meter { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; text-align: center; }
+.meter > div { padding: 6px 0 4px; border-radius: var(--r-chip); background: var(--panel-2); border: 1px solid var(--line); }
+.meter b { display: block; font-size: var(--fs-3); color: var(--strong); line-height: 1.1; }
+.meter small { font-size: 11px; color: var(--muted); }
+.meter .ok { border-color: color-mix(in srgb, var(--win) 60%, transparent); }
+.meter .ok b { color: var(--win); }
+.meter .over { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.meter .over b { color: var(--warn); }
+.meter-note { font-size: var(--fs-1); color: var(--muted); margin: var(--s1) 0 0; }
+.meter-note.warn { color: var(--warn); }
+
+/* C, D: 자리 10칸 */
+.cboard { display: grid; gap: var(--s4); }
+.slots { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.slot { position: relative; min-height: 48px; border-radius: var(--r-btn); border: 1px dashed var(--line); display: flex; align-items: center; gap: var(--s2); padding: 0 6px 0 var(--s3); color: var(--muted); font-size: 13px; }
+.slot.fill { border: 1px solid var(--line); background: var(--panel-2); color: var(--text); cursor: pointer; }
+.slot.edit { border-color: var(--accent); }
+.slot .nm { flex: 1; min-width: 0; font-weight: 700; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot .sl { font-size: 11px; font-weight: 700; color: var(--accent); }
+.slot .sl.none { color: var(--muted); font-weight: 500; }
+.slot .x { all: unset; width: 28px; height: 28px; display: grid; place-items: center; border-radius: 50%; color: var(--muted); cursor: pointer; font-size: 16px; }
+.slot .x:hover { background: var(--panel); color: var(--strong); }
+.editor { grid-column: 1 / -1; padding: var(--s3); border-radius: var(--r-btn); background: var(--panel-2); border: 1px solid var(--accent); }
+.editor p { margin: 0 0 var(--s2); font-size: var(--fs-1); color: var(--muted); }
+.cside .card + .card { margin-top: var(--s3); }
+.card h2 { margin: 0 0 var(--s3); font-size: var(--fs-2); display: flex; justify-content: space-between; align-items: baseline; }
+
+/* D: 라인 맞대결 판 */
+.mirror { display: grid; gap: 6px; }
+.mrow { display: grid; grid-template-columns: 1fr 44px 1fr; gap: 6px; align-items: stretch; }
+.mrow .ln { display: grid; place-items: center; font-size: var(--fs-1); font-weight: 700; color: var(--muted); }
+.who { all: unset; box-sizing: border-box; min-height: 52px; padding: 6px var(--s2); border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--panel-2); cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; overflow: hidden; }
+.who.b { box-shadow: inset 3px 0 var(--blue); }
+.who.r { box-shadow: inset -3px 0 var(--red); text-align: right; align-items: flex-end; }
+.who .nm { font-weight: 700; color: var(--strong); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.who.sel { border-color: var(--accent); background: var(--accent-bg); }
+.who:focus-visible { box-shadow: var(--focus); }
+.mhead { display: grid; grid-template-columns: 1fr 44px 1fr; gap: 6px; margin-bottom: 2px; }
+.mhead .r { text-align: right; }
+.flash { animation: flash .5s; }
+@keyframes flash { from { background: var(--accent-bg); } }
+
+/* 넓은 화면 (PC 틀): 왼쪽 고르기, 오른쪽 고정 패널 */
+@container (min-width: 760px) {
+  .screen { padding: var(--s6) var(--s6) 0; }
+  .dock { margin: 0 calc(-1 * var(--s6)); padding-left: var(--s6); padding-right: var(--s6); }
+  .narrow { max-width: 680px; margin: 0 auto; width: 100%; }
+  .cboard { grid-template-columns: 1fr 400px; align-items: start; }
+  .cboard .cside { position: sticky; top: var(--s4); grid-row: 1; grid-column: 2; }
+  .cboard .pool { grid-row: 1; grid-column: 1; }
+  .cboard.result-only { grid-template-columns: 1fr; max-width: 640px; margin: 0 auto; }
+}
+
+.toast { position: fixed; left: 50%; bottom: 32px; transform: translateX(-50%); padding: var(--s2) var(--s4); border-radius: 20px; background: var(--strong); color: var(--bg); font-weight: 700; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
+.toast.show { opacity: 1; }
+.cmp td, .cmp th { white-space: normal; vertical-align: top; }
+.cmp td:first-child { font-weight: 700; color: var(--strong); white-space: nowrap; }
+.rec { border-left: 3px solid var(--accent); }
+</style>
+</head>
+<body>
+<main class="doc">
+  <h1>팀 짜기 화면 개편 제안</h1>
+  <p class="lede">2026-11-28 · 초안 4개. 아래 시안은 실제 <code>data/*.json</code>과 <code>rating.js</code>의 <code>buildTeams</code>로 돌아갑니다. 눌러 보고 고르시면 됩니다. 시안 코드는 버리는 코드이고, 고른 안을 <code>app.js</code>에 새로 옮깁니다.</p>
+
+  <h2>1. 지금 화면의 문제</h2>
+  <div class="diag">
+    <figure><img src="../review/after/build-390-dark.jpg" alt="지금 팀 짜기 화면, 폰 390px"><figcaption>지금 화면 (폰 390px)</figcaption></figure>
+    <ol>
+      <li><b>고르지 않을 사람에게도 라인 드롭다운이 2개씩 붙어 있다.</b> 30명 전원 줄에 주·부라인 칸이 있어 폰 한 화면에 7명 남짓만 보인다. 라인은 고른 10명에게만 의미가 있다.</li>
+      <li><b>'팀 짜기' 버튼과 '0/10명'이 맨 위에만 있다.</b> 10번째 사람은 보통 목록 아래쪽에서 고르니, 다 고르면 다시 위로 올라가야 한다.</li>
+      <li><b>누가 골라졌는지 모아 보는 곳이 없다.</b> 목록 전체를 훑어야 안다.</li>
+      <li><b>누를 곳이 작다.</b> 체크박스 칸만 눌린다. 이름 줄을 눌러도 선택되지 않는다.</li>
+      <li><b>라인 쏠림을 결과를 봐야 안다.</b> 주라인 미드가 4명이면 2명은 다른 라인으로 가는데, 미리 알려 주지 않는다.</li>
+      <li><b>결과를 디스코드로 옮길 방법이 없다.</b> 복사 버튼이 없어 손으로 받아 적는다. 결과 문구 "라인 감점 2점"은 내부 단위다.</li>
+      <li><b>PC에서는 1080px 표에 체크, 이름, 드롭다운이 멀리 흩어져 있다</b>(<a href="../review/after/build-1440-dark.jpg">1440px 화면</a>).</li>
+    </ol>
+  </div>
+
+  <h2>2. 네 초안이 공통으로 고치는 것</h2>
+  <div class="fixes">
+    <div class="card"><b>아래 고정 바</b>몇 명 골랐는지와 주 버튼이 늘 엄지 닿는 곳에 있다. (문제 2)</div>
+    <div class="card"><b>라인은 고른 사람에게만</b>드롭다운 2개 대신 라인 칩 5개. 누른 순서대로 주, 부. 다시 누르면 빠진다. (문제 1)</div>
+    <div class="card"><b>크게 누르기</b>이름 줄이나 칩 전체가 누르는 곳이다. 높이 40px 이상. (문제 4)</div>
+    <div class="card"><b>디스코드용 복사</b>결과를 한 번에 글로 복사한다. "부라인 1명"처럼 사람 수로 말한다. (문제 6)</div>
+  </div>
+
+  <h2>3. 초안</h2>
+  <div class="switch">
+    <div class="seg" id="tabs" role="group" aria-label="초안"></div>
+    <span class="gap"></span>
+    <div class="seg" id="width" role="group" aria-label="화면 폭"><button data-w="phone" aria-pressed="true">폰</button><button data-w="pc" aria-pressed="false">PC</button></div>
+    <div class="seg" id="theme" role="group" aria-label="테마"><button data-t="dark">다크</button><button data-t="light">라이트</button></div>
+  </div>
+  <div class="pitch" id="pitch"></div>
+  <div class="stage"><div class="device" id="dev"><p class="muted" style="padding:24px">데이터를 불러오는 중… (로컬 서버로 열어야 합니다)</p></div></div>
+
+  <h2>4. 비교와 추천</h2>
+  <div class="scroll"><table class="cmp">
+    <thead><tr><th>초안</th><th>10명 고르기</th><th>라인 쏠림 미리 보기</th><th>결과 손보기</th><th>바꿀 양</th><th>걸리는 점</th></tr></thead>
+    <tbody>
+      <tr><td>A 목록 다듬기</td><td>지금처럼 긴 목록. 줄 전체 누르기</td><td>없음</td><td>다시 짜기만</td><td>작음. <code>buildView</code>와 CSS</td><td>스크롤 길이는 그대로</td></tr>
+      <tr><td>B 3단계</td><td>이름 칩 + 디스코드 명단 붙여넣기</td><td>2단계에서 봄</td><td>2단계로 돌아가 라인 수정</td><td>중간</td><td>다음, 다음. 탭 수가 늘어남</td></tr>
+      <tr><td>C 한 화면 보드</td><td>이름 칩 → 위의 10칸으로 올라감</td><td>10칸 바로 아래에서 늘 보임</td><td>칸을 눌러 라인 수정 후 다시 짜기</td><td>중간</td><td>칩에 판 수만 보임. 이름이 길면 줄임표</td></tr>
+      <tr><td>D 바꿔 끼우기</td><td>C와 같음</td><td>C와 같음</td><td>두 사람을 눌러 자리 교환, 승률 즉시 재계산</td><td>큼</td><td>바꿔 보며 누가 더 세게 계산되는지 역산할 수 있다</td></tr>
+    </tbody></table></div>
+  <div class="card rec" style="margin-top:var(--s4)">
+    <p style="margin-top:0"><b>추천은 C에 B의 "명단 붙여넣기"를 더한 안입니다.</b></p>
+    <ul>
+      <li>폰에서 스크롤을 거의 안 하고 끝난다. 고른 10명, 라인 분포, 결과가 한 카드 안에 있다.</li>
+      <li>라인 쏠림이 고르는 동안 계속 보인다. 지금은 결과를 봐야 안다.</li>
+      <li>디스코드에 올라온 참가자 명단을 붙여 넣으면 10명이 한 번에 찬다. 사용자 대부분이 디스코드에서 온다(디자인 가이드 §1).</li>
+      <li>D의 자리 바꾸기는 현장 요청("둘은 떨어뜨려 줘")에 바로 답하지만, 사이트 방침(실력 점수 비공개)과 부딪힌다. 넣는다면 승률 숫자 대신 "균형 / 살짝 기욺 / 기욺" 세 단계로만 보이게 하는 편이 낫다. 이번엔 빼는 것을 권합니다.</li>
+      <li>A는 가장 싸지만 문제 3, 5가 남는다.</li>
+    </ul>
+  </div>
+</main>
+<div class="toast" id="toast"></div>
+
+<script src="../../../rating.js"></script>
+<script>
+// 버리는 시안 코드. 고른 안은 app.js에 새로 옮긴다.
+const LN = TEAM_LANES;
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const pct = x => `${Math.round(x * 100)}%`;
+const short = id => String(id).split('#')[0];
+const nm = id => { const [n, t] = String(id).split('#'); return `${esc(n)}${t == null ? '' : `<span class="id-tag">#${esc(t)}</span>`}`; };
+
+let people = [], lastTen = [], ratings = new Map();
+const S = { draft: 'C', picked: new Set(), prefs: {}, result: null, q: '', step: 1, edit: null, sel: null, paste: false };
+
+const mainOf = id => people.find(p => p.id === id)?.lanes[0]?.[0] ?? '';
+const prefOf = id => S.prefs[id] ?? [mainOf(id), ''];
+const poolOf = id => ({ id, ...(ratings.get(id) ?? { mu: MU, sigma: SIGMA }), lanes: prefOf(id).filter(Boolean) });
+function tapLane(id, l) {
+  let p = prefOf(id).filter(Boolean);
+  p = p.includes(l) ? p.filter(x => x !== l) : [...p.slice(0, 1), l];
+  S.prefs[id] = [p[0] ?? '', p[1] ?? ''];
+}
+const full = () => S.picked.size === 10;
+
+// ---------- 공용 조각 ----------
+const laneChips = id => { const [a, b] = prefOf(id); return `<span class="lchips" role="group" aria-label="${esc(short(id))} 라인">${LN.map(l =>
+  `<button class="lc ${a === l ? 'main' : b === l ? 'sub' : ''}" data-act="lane" data-id="${esc(id)}" data-lane="${l}" aria-pressed="${a === l || b === l}">${l}${a === l ? '<sup>주</sup>' : b === l ? '<sup>부</sup>' : ''}</button>`).join('')}</span>`; };
+
+function meter() {
+  const c = Object.fromEntries(LN.map(l => [l, 0])); let any = 0;
+  for (const id of S.picked) { const a = prefOf(id)[0]; a ? c[a]++ : any++; }
+  const over = LN.filter(l => c[l] > 2);
+  const note = over.length ? `<p class="meter-note warn">${over.map(l => `${l} 주라인 ${c[l]}명`).join(', ')}. 라인마다 한 팀에 1명이라 ${over.map(l => c[l] - 2).reduce((a, b) => a + b)}명은 다른 라인으로 갑니다.</p>`
+    : `<p class="meter-note">주라인 기준. 라인마다 2명이면 모두 주라인에 갑니다.${any ? ` 라인 상관없음 ${any}명.` : ''}</p>`;
+  return `<div class="meter">${LN.map(l => `<div class="${c[l] === 2 ? 'ok' : c[l] > 2 ? 'over' : ''}"><b class="num">${c[l]}</b><small>${l}</small></div>`).join('')}</div>${note}`;
+}
+
+const penOf = (id, lane) => lanePenalty(poolOf(id), lane);
+const tagOf = (id, lane) => { const p = penOf(id, lane); return p ? `<span class="tag ${p === SUB_PENALTY ? 'sub' : 'off'}">${p === SUB_PENALTY ? '부라인' : '선호 밖'}</span>` : ''; };
+function summary(r) {
+  const all = [...r.blue, ...r.red], sub = all.filter(x => penOf(x.id, x.lane) === SUB_PENALTY).length, off = all.filter(x => penOf(x.id, x.lane) === OFF_PENALTY).length;
+  return !sub && !off ? '10명 모두 주라인' : [sub && `부라인 ${sub}명`, off && `선호 밖 ${off}명`].filter(Boolean).join(' · ');
+}
+// 자리를 바꾼 뒤 승률을 다시 계산한다(D).
+function recompute(r) {
+  const eff = t => t.map(x => { const p = poolOf(x.id); return { mu: p.mu - lanePenalty(p, x.lane), sigma: p.sigma }; });
+  r.p = predictWin(eff(r.blue), eff(r.red));
+}
+const vsBar = p => `<div class="vs"><b class="l blue num">${pct(p)}</b><div class="track"><span class="b" style="width:${p * 100}%"></span><span class="r" style="flex:1"></span></div><b class="red num">${pct(1 - p)}</b></div>`;
+const teamBox = (t, side) => `<div class="tbox ${side === '블루' ? 'blue' : 'red'}"><span class="tag ${side === '블루' ? 'blue' : 'red'}">${side}</span><ol>${t.map(({ id, lane }) =>
+  `<li><span class="ln">${lane}</span><span class="nm" title="${esc(id)}">${esc(short(id))}</span>${tagOf(id, lane)}</li>`).join('')}</ol></div>`;
+const resultCard = (r, extra = '') => `<section class="card result" id="res">${vsBar(r.p)}<div class="sum">예상 승률 · ${summary(r)}</div>
+  <div class="teams">${teamBox(r.blue, '블루')}${teamBox(r.red, '레드')}</div>
+  <div class="ract">${extra}<button class="btn ghost" data-act="build">다시 짜기</button><button class="btn" data-act="copy">디스코드용 복사</button></div></section>`;
+const dots = () => `<div class="dots" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${i < S.picked.size ? 'on' : ''}"></i>`).join('')}</div>`;
+const dock = (btn, left = '') => `<div class="dock"><div class="grow">${left || `<span class="count num">${S.picked.size}/10</span> <span class="muted small">명 골랐음</span>${dots()}`}</div>${btn}</div>`;
+const buildBtn = (label = '팀 짜기') => `<button class="btn" data-act="build" ${full() ? '' : 'disabled'}>${label}</button>`;
+const search = () => `<input class="input" data-q type="search" placeholder="이름 검색" value="${esc(S.q)}" autocomplete="off" aria-label="이름 검색">`;
+const hideBy = id => S.q && !String(id).toLowerCase().includes(S.q.toLowerCase()) ? ' hidden' : '';
+const nameChip = p => { const on = S.picked.has(p.id);
+  return `<button class="pc${on ? ' on' : ''}${hideBy(p.id)}" data-act="pick" data-id="${esc(p.id)}" data-name="${esc(String(p.id).toLowerCase())}" aria-pressed="${on}" ${!on && full() ? 'disabled' : ''} title="${esc(p.id)}"><span class="t">${esc(short(p.id))}</span><small class="num">${p.n ? `${p.n}판` : '신규'}</small></button>`; };
+
+// ---------- A. 목록 다듬기 ----------
+function draftA() {
+  const rows = people.map(p => { const on = S.picked.has(p.id);
+    return `<div class="prow${on ? ' on' : ''}${full() ? ' full' : ''}${hideBy(p.id)}" data-name="${esc(String(p.id).toLowerCase())}">
+      <button class="pick" data-act="pick" data-id="${esc(p.id)}" aria-pressed="${on}" ${!on && full() ? 'disabled' : ''}>
+        <span class="box">${on ? '✓' : ''}</span><span class="nm">${nm(p.id)}</span>
+        <span class="n num">${p.n ? `${p.n}판` : '신규'}${on ? '' : `<small>${esc(p.lanes[0]?.[0] ?? '')}</small>`}</span></button>
+      ${on ? laneChips(p.id) : ''}</div>`; }).join('');
+  return `<div class="screen"><div class="body narrow">
+    <h1>팀 짜기</h1><p class="sub-h">10명을 누르고, 고른 사람의 라인을 확인하세요. 라인은 누른 순서대로 주, 부입니다.</p>
+    ${S.result ? resultCard(S.result) : ''}
+    <div class="tools">${search()}<button class="btn ghost sm" data-act="last">지난 경기 10명</button>${S.picked.size ? '<button class="btn ghost sm" data-act="clear">비우기</button>' : ''}</div>
+    <div class="plist">${rows}</div></div>
+    ${dock(buildBtn(S.result ? '다시 짜기' : '팀 짜기'))}</div>`;
+}
+
+// ---------- B. 3단계 ----------
+function draftB() {
+  const st = S.step, steps = ['10명 고르기', '라인 확인', '결과'].map((t, i) =>
+    `<span class="${i + 1 === st ? 'cur' : i + 1 < st ? 'done' : ''}">${i + 1}. ${t}</span>`).join('');
+  let body, btn, left = '';
+  if (st === 1) {
+    body = `<div class="tools">${search()}<button class="btn ghost sm" data-act="last">지난 경기 10명</button><button class="btn ghost sm" data-act="paste" aria-expanded="${S.paste}">명단 붙여넣기</button></div>
+      ${S.paste ? `<div class="paste"><textarea class="input" id="pasteBox" placeholder="디스코드 참가자 명단을 그대로 붙여 넣으세요. 이름이 들어 있으면 찾아 고릅니다."></textarea>
+        <div class="row" style="margin-top:6px"><button class="btn sm" data-act="pasteGo">찾아서 고르기</button><span class="muted small" id="pasteMsg"></span></div></div>` : ''}
+      <div class="chips">${people.map(nameChip).join('')}</div>`;
+    btn = `<button class="btn" data-act="step" data-n="2" ${full() ? '' : 'disabled'}>다음</button>`;
+  } else if (st === 2) {
+    body = `${meter()}<div style="margin-top:var(--s3)">${[...S.picked].map(id => `<div class="lrow"><span class="nm">${nm(id)}</span>${laneChips(id)}</div>`).join('')}</div>`;
+    btn = buildBtn(); left = `<button class="btn ghost" data-act="step" data-n="1">이전</button>`;
+  } else {
+    body = resultCard(S.result, '');
+    btn = `<button class="btn ghost" data-act="restart">처음부터</button>`; left = `<button class="btn ghost" data-act="step" data-n="2">라인 수정</button>`;
+  }
+  return `<div class="screen"><div class="body narrow"><h1>팀 짜기</h1><div class="steps" style="margin-top:var(--s3)">${steps}</div>${body}</div>${dock(btn, left)}</div>`;
+}
+
+// ---------- C·D 공용: 10칸 + 이름 칩 ----------
+function slots() {
+  const ids = [...S.picked], cells = [];
+  for (let i = 0; i < 10; i++) {
+    const id = ids[i];
+    if (!id) { cells.push(`<div class="slot">빈 자리</div>`); continue; }
+    const [a, b] = prefOf(id);
+    cells.push(`<div class="slot fill${S.edit === id ? ' edit' : ''}" data-act="edit" data-id="${esc(id)}" role="button" tabindex="0" aria-expanded="${S.edit === id}" title="눌러서 라인 수정">
+      <span class="nm">${esc(short(id))}</span><span class="sl${a ? '' : ' none'}">${a ? `${a}${b ? `·${b}` : ''}` : '아무 라인'}</span>
+      <button class="x" data-act="pick" data-id="${esc(id)}" aria-label="${esc(short(id))} 빼기">×</button></div>`);
+    // 편집기는 그 줄(2칸) 바로 아래에 붙인다
+    if (i % 2 === 1 || i === ids.length - 1) {
+      const rowIds = ids.slice(i - (i % 2), i + 1);
+      if (S.edit && rowIds.includes(S.edit)) {
+        if (i % 2 === 0) cells.push('<div class="slot">빈 자리</div>'), i++;
+        cells.push(`<div class="editor"><p><b>${esc(short(S.edit))}</b> 라인. 누른 순서대로 주, 부. 다시 누르면 빠집니다.</p>${laneChips(S.edit)}</div>`);
+      }
+    }
+  }
+  return `<div class="slots">${cells.join('')}</div>`;
+}
+const pool = () => `<div class="pool"><div class="tools">${search()}<button class="btn ghost sm" data-act="last">지난 경기 10명</button><button class="btn ghost sm" data-act="paste" aria-expanded="${S.paste}">명단 붙여넣기</button></div>
+  ${S.paste ? `<div class="paste"><textarea class="input" id="pasteBox" placeholder="디스코드 참가자 명단을 그대로 붙여 넣으세요."></textarea>
+    <div class="row" style="margin-top:6px"><button class="btn sm" data-act="pasteGo">찾아서 고르기</button><span class="muted small" id="pasteMsg"></span></div></div>` : ''}
+  <div class="chips">${people.filter(p => !S.picked.has(p.id)).map(nameChip).join('')}</div></div>`;
+const todayCard = () => `<section class="card"><h2>오늘 10명 <span class="num muted small">${S.picked.size}/10</span></h2>${slots()}
+  <div style="margin-top:var(--s3)">${meter()}</div></section>`;
+
+// ---------- C. 한 화면 보드 ----------
+function draftC() {
+  const side = S.result ? `${resultCard(S.result, '<button class="btn ghost" data-act="unbuild">고치기</button>')}` : todayCard();
+  return `<div class="screen"><div class="body"><h1>팀 짜기</h1><p class="sub-h">이름을 누르면 위 칸으로 올라갑니다. 칸을 누르면 라인을 고칩니다.</p>
+    <div class="cboard${S.result ? ' result-only' : ''}"><div class="cside">${side}</div>${S.result ? '' : pool()}</div></div>
+    ${S.result ? '' : dock(buildBtn())}</div>`;
+}
+
+// ---------- D. 바꿔 끼우기 ----------
+function mirror(r) {
+  const who = (side, i) => { const x = r[side][i], sel = S.sel?.side === side && S.sel.i === i;
+    return `<button class="who ${side === 'blue' ? 'b' : 'r'}${sel ? ' sel' : ''}" data-act="swap" data-side="${side}" data-i="${i}" aria-pressed="${sel}"><span class="nm" title="${esc(x.id)}">${esc(short(x.id))}</span>${tagOf(x.id, x.lane)}</button>`; };
+  return `<div class="mhead"><span class="tag blue" style="justify-self:start">블루</span><span></span><span class="tag red" style="justify-self:end">레드</span></div>
+    <div class="mirror">${LN.map((l, i) => `<div class="mrow">${who('blue', i)}<span class="ln">${l}</span>${who('red', i)}</div>`).join('')}</div>`;
+}
+function draftD() {
+  if (!S.result) return draftC().replace('칸을 누르면 라인을 고칩니다.', '칸을 누르면 라인을 고칩니다. 짠 뒤에는 자리를 직접 바꿀 수 있습니다.');
+  const r = S.result;
+  return `<div class="screen"><div class="body narrow"><h1>팀 짜기</h1>
+    <p class="sub-h">${S.sel ? '바꿀 상대를 누르세요. 같은 사람을 다시 누르면 취소됩니다.' : '두 사람을 차례로 누르면 자리를 바꿉니다. 예상 승률이 바로 다시 계산됩니다.'}</p>
+    <section class="card result">${vsBar(r.p)}<div class="sum">예상 승률 · ${summary(r)}</div>${mirror(r)}</section></div>
+    ${dock('<button class="btn" data-act="copy">디스코드용 복사</button>', '<div class="row" style="gap:6px"><button class="btn ghost" data-act="unbuild">고치기</button><button class="btn ghost" data-act="build">다시 짜기</button></div>')}</div>`;
+}
+
+const DRAFTS = {
+  A: { name: 'A 목록 다듬기', render: draftA, one: '지금 구조(긴 목록)를 그대로 두고 손이 가는 곳만 고친다. 고른 사람만 라인 칩이 펼쳐지고, 아래 바에 진행과 버튼이 붙는다.',
+    pros: ['쓰던 모양이라 익숙하다', '바꿀 코드가 가장 적다', '줄마다 판 수와 주라인이 보인다'],
+    cons: ['30명 목록 스크롤은 그대로다', '고른 10명을 한곳에서 못 본다', '라인 쏠림은 여전히 결과를 봐야 안다'] },
+  B: { name: 'B 3단계', render: draftB, one: '고르기 → 라인 확인 → 결과. 한 화면에 한 가지 일만 시킨다. 디스코드 참가자 명단을 붙여 넣으면 10명을 한 번에 고른다.',
+    pros: ['처음 쓰는 사람도 헤매지 않는다', '라인 쏠림을 짜기 전에 본다', '명단 붙여넣기로 고르기가 거의 끝난다'],
+    cons: ['다음, 이전을 누르는 횟수가 늘어난다', '결과에서 라인 하나 고치려면 2단계로 돌아가야 한다'] },
+  C: { name: 'C 한 화면 보드', render: draftC, one: '위에 "오늘 10명" 10칸, 아래에 이름 칩. 칩을 누르면 칸으로 올라가고, 칸을 누르면 라인을 고친다. 라인 분포가 늘 보인다.',
+    pros: ['폰에서 스크롤 거의 없이 끝난다', '고른 10명, 라인 분포, 결과가 한 카드에 있다', 'PC에서는 왼쪽 칩, 오른쪽 고정 패널'],
+    cons: ['칩에는 이름과 판 수만 보인다', '이름이 긴 사람은 줄임표로 잘린다'] },
+  D: { name: 'D 바꿔 끼우기', render: draftD, one: 'C와 같이 고른 뒤, 결과를 라인 맞대결 판으로 보여 준다. 두 사람을 눌러 자리를 바꾸면 예상 승률이 바로 다시 계산된다.',
+    pros: ['"둘은 떨어뜨려 줘" 같은 현장 요청에 바로 답한다', '라인 맞대결이 경기 상세 화면과 같은 모양이다'],
+    cons: ['바꿔 볼 때마다 승률이 움직여, 누가 더 센 사람으로 계산되는지 역산할 수 있다(실력 점수 비공개 방침과 충돌)', '손으로 바꾼 조합은 균형이 깨지기 쉽다'] },
+};
+
+// ---------- 그리기 ----------
+const dev = document.getElementById('dev');
+function render(keepScroll = true) {
+  const y = dev.scrollTop;
+  dev.innerHTML = DRAFTS[S.draft].render();
+  if (keepScroll) dev.scrollTop = y;
+}
+function renderPitch() {
+  const d = DRAFTS[S.draft];
+  document.getElementById('pitch').innerHTML = `<h3>${d.name}</h3><p class="one">${d.one}</p>
+    <div><div class="k">좋은 점</div><ul>${d.pros.map(x => `<li>${x}</li>`).join('')}</ul></div>
+    <div><div class="k">걸리는 점</div><ul>${d.cons.map(x => `<li>${x}</li>`).join('')}</ul></div>`;
+  document.getElementById('tabs').innerHTML = Object.entries(DRAFTS).map(([k, v]) => `<button data-d="${k}" aria-pressed="${k === S.draft}">${v.name}</button>`).join('');
+}
+function toast(msg) { const t = document.getElementById('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toast.h); toast.h = setTimeout(() => t.classList.remove('show'), 1600); }
+
+function act(a, d) {
+  const reset = () => { S.result = null; S.sel = null; if (S.step === 3) S.step = 2; };
+  if (a === 'pick') {
+    if (S.picked.has(d.id)) { S.picked.delete(d.id); if (S.edit === d.id) S.edit = null; }
+    else if (!full()) S.picked.add(d.id);
+    reset();
+  }
+  if (a === 'lane') { tapLane(d.id, d.lane); reset(); }
+  if (a === 'edit') S.edit = S.edit === d.id ? null : d.id;
+  if (a === 'last') { S.picked = new Set(lastTen); S.edit = null; reset(); toast('지난 경기 10명을 골랐습니다'); }
+  if (a === 'clear') { S.picked.clear(); reset(); }
+  if (a === 'paste') S.paste = !S.paste;
+  if (a === 'pasteGo') {
+    const text = idKey(document.getElementById('pasteBox').value), hit = [];
+    for (const p of people) if (!S.picked.has(p.id) && S.picked.size < 10 && text.includes(idKey(short(p.id)))) { S.picked.add(p.id); hit.push(short(p.id)); }
+    S.paste = false; reset(); toast(hit.length ? `${hit.length}명을 찾아 골랐습니다` : '찾은 이름이 없습니다');
+  }
+  if (a === 'build') { S.result = buildTeams([...S.picked].map(poolOf)); S.sel = null; S.edit = null; S.step = 3; render(false); dev.scrollTop = 0; return; }
+  if (a === 'unbuild') { S.result = null; S.sel = null; }
+  if (a === 'restart') { S.picked.clear(); S.result = null; S.step = 1; }
+  if (a === 'step') S.step = +d.n;
+  if (a === 'copy') {
+    const r = S.result, line = t => LN.map(l => `${l} ${short(t.find(x => x.lane === l).id)}`).join(' / ');
+    const text = `[내전 팀] 예상 승률 블루 ${pct(r.p)} : ${pct(1 - r.p)} 레드\n블루  ${line(r.blue)}\n레드  ${line(r.red)}`;
+    navigator.clipboard?.writeText(text).then(() => toast('복사했습니다. 디스코드에 붙여 넣으세요'), () => toast('복사하지 못했습니다'));
+    return;
+  }
+  if (a === 'swap') {
+    const cur = { side: d.side, i: +d.i };
+    if (!S.sel) S.sel = cur;
+    else if (S.sel.side === cur.side && S.sel.i === cur.i) S.sel = null;
+    else {
+      const r = S.result, A = r[S.sel.side][S.sel.i], B = r[cur.side][cur.i];
+      [A.id, B.id] = [B.id, A.id];
+      recompute(r); S.sel = null;
+    }
+  }
+  render();
+}
+
+dev.addEventListener('click', e => {
+  const b = e.target.closest('[data-act]');
+  if (!b || b.disabled) return;
+  e.stopPropagation();
+  act(b.dataset.act, b.dataset);
+});
+dev.addEventListener('keydown', e => { if ((e.key === 'Enter' || e.key === ' ') && e.target.matches('.slot[data-act]')) { e.preventDefault(); act('edit', e.target.dataset); } });
+dev.addEventListener('input', e => {
+  if (!e.target.matches('[data-q]')) return;
+  S.q = e.target.value.trim();
+  for (const el of dev.querySelectorAll('[data-name]')) el.classList.toggle('hidden', !!S.q && !el.dataset.name.includes(S.q.toLowerCase()));
+});
+document.getElementById('tabs').addEventListener('click', e => {
+  const k = e.target.closest('[data-d]')?.dataset.d; if (!k) return;
+  S.draft = k; S.sel = null; S.edit = null; if (k === 'B') S.step = S.result ? 3 : full() ? 2 : 1;
+  renderPitch(); render(false);
+});
+document.getElementById('width').addEventListener('click', e => {
+  const w = e.target.closest('[data-w]')?.dataset.w; if (!w) return;
+  dev.classList.toggle('pc', w === 'pc');
+  for (const b of e.currentTarget.children) b.setAttribute('aria-pressed', b.dataset.w === w);
+});
+document.getElementById('theme').addEventListener('click', e => {
+  const t = e.target.closest('[data-t]')?.dataset.t; if (!t) return;
+  document.documentElement.dataset.theme = t;
+  for (const b of e.currentTarget.children) b.setAttribute('aria-pressed', b.dataset.t === t);
+});
+
+// ---------- 데이터: app.js의 사람 묶기·판 수 계산을 그대로 옮김 ----------
+const HISTORY_IDS = [...TEAM_LANES.flatMap(l => [`승리 ${l}`, `패배 ${l}`]), 'MVP', 'ACE'];
+const optional = url => fetch(url).then(r => r.ok ? r.json() : []).catch(() => []);
+Promise.all([...['matches', 'players'].map(n => fetch(`../../../data/${n}.json`).then(r => r.json())), optional('../../../data/history.json')]).then(([m, p, h]) => {
+  const nick = new Map(p.filter(r => r['이름'] != null && String(r['이름']).trim()).map(r => [idKey(r['라이엇ID']), String(r['이름']).trim()]));
+  const personOf = id => id == null ? id : nick.get(idKey(id)) ?? id;
+  const players = p.map(r => ({ ...r, '인원': personOf(r['라이엇ID']) }));
+  const teamOf = (x, k) => x[k].split(', ').map(personOf).join(', ');
+  const matches = m.map(x => ({ ...x, '블루 팀': teamOf(x, '블루 팀'), '레드 팀': teamOf(x, '레드 팀') }));
+  const history = h.map(x => ({ ...x, ...Object.fromEntries(HISTORY_IDS.map(k => [k, personOf(x[k])])) }));
+  const games = allGames(matches, history), rowOf = new Map(players.map(r => [`${r.game_id}|${r['인원']}`, r])), pg = new Map();
+  for (const g of games) {
+    const b = g['블루 팀'].split(', '), r = g['레드 팀'].split(', ');
+    for (const [team, side] of [[b, '블루'], [r, '레드']]) team.forEach((id, i) => {
+      const won = g['승리 진영'] === side, k = g.lineup?.[won ? 0 : 1]?.indexOf(id) ?? -1;
+      const lane = g.lanes ? TEAM_LANES[i] : k >= 0 ? TEAM_LANES[k] : rowOf.get(`${g.game_id}|${id}`)?.['라인'] ?? null;
+      pg.set(id, [...(pg.get(id) ?? []), lane]);
+    });
+  }
+  people = [...pg].map(([id, ls]) => ({ id, n: ls.length, lanes: LN.map(l => [l, ls.filter(x => x === l).length]).filter(x => x[1]).sort((a, b) => b[1] - a[1]) }))
+    .sort((a, b) => b.n - a.n);
+  const last = matches.at(-1);
+  lastTen = [...last['블루 팀'].split(', '), ...last['레드 팀'].split(', ')];
+  ratings = rateAll(matches, { history });
+  renderPitch(); render(false);
+}).catch(e => { dev.innerHTML = `<p style="padding:24px">데이터를 불러오지 못했습니다: ${esc(e.message)}. 저장소 루트에서 로컬 서버로 여세요.</p>`; });
+</script>
+</body>
+</html>

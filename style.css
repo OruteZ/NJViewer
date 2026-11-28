@@ -294,26 +294,94 @@ details > summary { cursor: pointer; color: var(--muted); margin: var(--s6) 0 va
 }
 
 /* ===== 팀 짜기 ===== */
-.pick-tools { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
-.pick-tools .input { flex: 1 1 200px; max-width: 320px; }
-.check { display: grid; place-items: center; width: 44px; height: 40px; margin: -8px 0; cursor: pointer; }
-.check input { width: 20px; height: 20px; accent-color: var(--accent); cursor: pointer; }
-tr.picked td { background-color: var(--accent-bg); }
-tr.hidden { display: none; }
-.build-result { margin-bottom: var(--s4); }
-.team-card { padding: 10px 14px; }
-.team-card h3 { margin: 0 0 6px; }
-.team-card td { border-bottom: 1px solid var(--line); }
-@media (max-width: 720px) {
-  .picklist thead { display: none; }
-  .picklist tr { display: grid; grid-template-columns: 44px 1fr auto; grid-template-areas: "c n g" "c a b"; align-items: center; padding: var(--s2) 0; border-bottom: 1px solid var(--line); }
-  .picklist tr.hidden { display: none; }
-  .picklist td { border: 0; padding: 2px var(--s2); }
-  .picklist td:nth-child(1) { grid-area: c; }
-  .picklist td:nth-child(2) { grid-area: n; position: static; }
-  .picklist td:nth-child(3) { grid-area: g; }
-  .picklist td:nth-child(4) { grid-area: a; }
-  .picklist td:nth-child(5) { grid-area: b; }
-  .picklist td:nth-child(4)::before { content: "주 "; color: var(--muted); font-size: var(--fs-1); }
-  .picklist td:nth-child(5)::before { content: "부 "; color: var(--muted); font-size: var(--fs-1); }
+.cboard { display: grid; gap: var(--s4); }
+.cboard .card h2 { margin: 0 0 var(--s3); font-size: var(--fs-2); display: flex; justify-content: space-between; align-items: baseline; }
+.ptools { display: flex; flex-wrap: wrap; gap: var(--s2); margin-bottom: var(--s3); }
+.ptools .input { flex: 1 1 140px; min-width: 0; }
+.ptools .btn, .paste .btn, .add-id .btn { height: 40px; }
+.paste { display: grid; gap: var(--s2); justify-items: start; margin-bottom: var(--s3); }
+.paste textarea { width: 100%; height: 96px; padding: var(--s2); resize: vertical; }
+.add-id { margin-top: var(--s4); }
+.add-id .input { flex: 1; max-width: 320px; height: 40px; }
+
+/* 이름 칩 */
+.chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.chips .hidden { display: none; }
+.pc { display: inline-flex; align-items: center; gap: 6px; height: 40px; max-width: 100%; padding: 0 var(--s3); border-radius: 20px; border: 1px solid var(--line); background: var(--panel); color: var(--text); font-weight: 600; cursor: pointer; }
+.pc small { color: var(--muted); font-weight: 500; font-size: 11px; }
+.pc:disabled { opacity: .4; cursor: default; }
+.pc .t { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* 오늘 10명: 자리 10칸 */
+.slots { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.slot { min-height: 48px; border-radius: var(--r-btn); border: 1px dashed var(--line); display: flex; align-items: center; gap: var(--s1); padding: 0 6px 0 var(--s3); color: var(--muted); font-size: 13px; }
+.slot.fill { border: 1px solid var(--line); background: var(--panel-2); color: var(--text); padding-left: 0; }
+.slot.edit { border-color: var(--accent); }
+.slot.rest { grid-column: 1 / -1; justify-content: center; }
+.slot-btn { all: unset; box-sizing: border-box; flex: 1; min-width: 0; align-self: stretch; display: flex; align-items: center; gap: var(--s2); padding-left: var(--s3); cursor: pointer; border-radius: var(--r-btn); }
+.slot .nm { flex: 1; min-width: 0; font-weight: 700; color: var(--strong); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.slot .sl { font-size: 11px; font-weight: 700; color: var(--accent); }
+.slot .sl.none { color: var(--muted); font-weight: 500; }
+.slot .x { all: unset; width: 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; color: var(--muted); cursor: pointer; font-size: 16px; }
+.slot .x:hover { background: var(--panel); color: var(--strong); }
+.editor { grid-column: 1 / -1; padding: var(--s3); border-radius: var(--r-btn); background: var(--panel-2); border: 1px solid var(--accent); }
+.editor p { margin: 0 0 var(--s2); font-size: var(--fs-1); color: var(--muted); }
+
+/* 라인 칩: 누른 순서대로 주, 부 */
+.lchips { display: inline-flex; gap: 4px; flex-wrap: wrap; }
+.lc { min-width: 44px; height: 40px; padding: 0 var(--s2); border-radius: var(--r-chip); border: 1px solid var(--line); background: var(--panel); color: var(--muted); font-size: 13px; font-weight: 600; cursor: pointer; }
+.lc.main { background: var(--accent); border-color: var(--accent); color: #fff; }
+.lc.sub { border-color: var(--accent); color: var(--accent); background: var(--accent-bg); }
+.lc sup { font-size: 9px; margin-left: 2px; }
+
+/* 라인 분포 */
+.tb-meter { margin-top: var(--s3); }
+.meter { display: grid; grid-template-columns: repeat(5, 1fr); gap: 4px; text-align: center; }
+.meter > div { padding: 6px 0 4px; border-radius: var(--r-chip); background: var(--panel-2); border: 1px solid var(--line); }
+.meter b { display: block; font-size: var(--fs-3); color: var(--strong); line-height: 1.1; }
+.meter small { font-size: 11px; color: var(--muted); }
+.meter .ok { border-color: color-mix(in srgb, var(--win) 60%, transparent); }
+.meter .ok b { color: var(--win); }
+.meter .over { border-color: var(--warn); background: color-mix(in srgb, var(--warn) 12%, transparent); }
+.meter .over b { color: var(--warn); }
+.meter-note { font-size: var(--fs-1); color: var(--muted); margin: var(--s1) 0 0; }
+.meter-note.warn { color: var(--warn); }
+
+/* 결과: 라인 맞대결 판. 두 사람을 눌러 자리를 바꾼다 */
+.tb-narrow { max-width: 640px; margin: 0 auto; }
+.tb-result { margin-bottom: var(--s4); scroll-margin-top: 72px; }
+.tb-result .vs .track span { transition: width .35s ease; }
+.tb-result .vs b { font-size: var(--fs-4); }
+.tb-sum { text-align: center; color: var(--muted); font-size: var(--fs-1); margin: var(--s1) 0 var(--s3); }
+.mhead, .mrow { display: grid; grid-template-columns: 1fr 44px 1fr; gap: 6px; }
+.mhead { margin-bottom: 2px; }
+.mhead > :last-child { justify-self: end; }
+.mhead > :first-child { justify-self: start; }
+.mirror { display: grid; gap: 6px; }
+.mln { display: grid; place-items: center; font-size: var(--fs-1); font-weight: 700; color: var(--muted); }
+.mwho { all: unset; box-sizing: border-box; min-height: 52px; padding: 6px var(--s2); border-radius: var(--r-btn); border: 1px solid var(--line); background: var(--panel-2); cursor: pointer; display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: 2px; overflow: hidden; }
+.mwho.b { box-shadow: inset 3px 0 var(--blue); }
+.mwho.r { box-shadow: inset -3px 0 var(--red); text-align: right; align-items: flex-end; }
+.mwho .nm { font-weight: 700; color: var(--strong); font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.mwho.sel { border-color: var(--accent); background: var(--accent-bg); }
+.mwho:focus-visible { box-shadow: var(--focus); }
+
+/* 아래 고정 바 */
+.dock { position: sticky; bottom: 0; z-index: 3; margin: var(--s4) calc(-1 * var(--s4)) 0; padding: var(--s3) var(--s4) calc(var(--s3) + 4px); display: flex; gap: var(--s3); align-items: center; background: color-mix(in srgb, var(--panel) 94%, transparent); backdrop-filter: blur(8px); border-top: 1px solid var(--line); }
+.dock .count { font-weight: 800; color: var(--strong); font-size: var(--fs-3); }
+.dock .grow { flex: 1; min-width: 0; }
+.dock .btn { height: 44px; padding: 0 var(--s4); font-size: var(--fs-3); }
+.tb-acts { gap: 6px; }
+.dots { display: flex; gap: 4px; margin-top: 4px; }
+.dots i { width: 8px; height: 8px; border-radius: 50%; background: var(--panel-2); border: 1px solid var(--line); }
+.dots i.on { background: var(--accent); border-color: var(--accent); }
+
+.toast { position: fixed; left: 50%; bottom: 88px; transform: translateX(-50%); padding: var(--s2) var(--s4); border-radius: 20px; background: var(--strong); color: var(--bg); font-weight: 700; font-size: 13px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 20; }
+.toast.show { opacity: 1; }
+
+/* 넓은 화면: 왼쪽 이름 칩, 오른쪽 고정 패널 */
+@media (min-width: 900px) {
+  .cboard { grid-template-columns: 1fr 400px; align-items: start; }
+  .cboard .cside { position: sticky; top: 72px; grid-row: 1; grid-column: 2; }
+  .cboard .pool { grid-row: 1; grid-column: 1; }
 }
