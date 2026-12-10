@@ -458,7 +458,7 @@ function playerDetail(id) {
 }
 
 // ---------- 팀 짜기 ----------
-// 편성은 rating.js의 buildTeams(μ, σ 기준). 순위표 점수(μ − 3σ)는 쓰지 않는다. 근거: docs/statistics/06-team-balance.md
+// 편성은 rating.js의 buildTeams(고른 승률 모델, 기본은 등급표 MMR). 근거: docs/statistics/06-team-balance.md §9, 07-grade-mmr.md
 // 선호 라인은 데이터에 없어서 이 브라우저에 기억한다. 기본값은 남는데 감(아무 라인).
 const LANE_KEY = 'njv.lanes';
 const picked = new Set(); // 넣은 순서 = 칸 순서
@@ -484,7 +484,7 @@ const pickIds = () => [...[...pg].sort((a, b) => b[1].length - a[1].length).map(
 
 // 손으로 자리를 바꾼 뒤 승률과 감점을 다시 계산한다.
 function recompute(r) {
-  const eff = t => t.map(x => { const p = poolOf(x.id); return { mu: p.mu - lanePenalty(p, x.lane), sigma: p.sigma }; });
+  const eff = t => t.map(x => MODEL.atLane(poolOf(x.id), x.lane)); // 그 라인에 섰을 때의 실력(등급표 모델이면 그 라인 등급)
   r.p = predictWin(eff(r.blue), eff(r.red));
   r.penalty = [...r.blue, ...r.red].reduce((s, x) => s + penOf(x.id, x.lane), 0);
 }
@@ -547,10 +547,10 @@ const pool = () => `<div class="pool">
 const dots = () => `<div class="dots" aria-hidden="true">${Array.from({ length: 10 }, (_, i) => `<i class="${i < picked.size ? 'on' : ''}"></i>`).join('')}</div>`;
 const dock = (left, right) => `<div class="dock"><div class="grow">${left}</div>${right}</div>`;
 
-const tagOf = (id, lane) => { const p = penOf(id, lane); return p ? `<span class="tag ${p === SUB_PENALTY ? 'sub' : 'off'}">${p === SUB_PENALTY ? '부라인' : '선호 밖'}</span>` : ''; };
+const tagOf = (id, lane) => { const p = penOf(id, lane); return p ? `<span class="tag ${p === MODEL.sub ? 'sub' : 'off'}">${p === MODEL.sub ? '부라인' : '선호 밖'}</span>` : ''; };
 function summary(r) {
   const all = [...r.blue, ...r.red];
-  const sub = all.filter(x => penOf(x.id, x.lane) === SUB_PENALTY).length, off = all.filter(x => penOf(x.id, x.lane) === OFF_PENALTY).length;
+  const sub = all.filter(x => penOf(x.id, x.lane) === MODEL.sub).length, off = all.filter(x => penOf(x.id, x.lane) === MODEL.off).length;
   return !sub && !off ? '10명 모두 원하는 라인' : [sub && `부라인 ${sub}명`, off && `선호 밖 ${off}명`].filter(Boolean).join(' · ');
 }
 
@@ -738,16 +738,16 @@ function buildPersonGames() {
 
 const optional = url => fetch(url).then(r => r.ok ? r.json() : []).catch(() => []);
 Promise.all([
-  Promise.all([...['matches', 'players'].map(n => fetch(`data/${n}.json`).then(r => r.json())), optional('data/history.json')]),
+  Promise.all([...['matches', 'players'].map(n => fetch(`data/${n}.json`).then(r => r.json())), optional('data/history.json'), optional('data/grades.json')]),
   loadIcons(),
-]).then(([[m, p, h]]) => {
+]).then(([[m, p, h, gr]]) => {
   personOf = personMap(p);
   players = p.map(r => ({ ...r, '인원': personOf(r['라이엇ID']) }));
   matches = m.map(x => ({ ...x, '블루 팀': teamOf(x, '블루 팀'), '레드 팀': teamOf(x, '레드 팀') }));
   historyRows = h.map(x => ({ ...x, ...Object.fromEntries(HISTORY_IDS.map(k => [k, personOf(x[k])])) }));
-  games = allGames(matches, historyRows);
+  games = allGames(matches, historyRows, players);
   buildPersonGames();
-  ratings = rateAll(matches, { history: historyRows });
+  ratings = rateAll(matches, { history: historyRows, players, grades: gr });
   updatedAt = m.reduce((t, x) => String(x['기록 시각'] ?? '') > t ? String(x['기록 시각']) : t, '');
   document.getElementById('updated').textContent = `데이터 갱신 ${updatedAt || '-'} · 전체 ${games.length}판(상세 기록 ${matches.length}판) · 챔피언·아이템 이미지는 Riot Data Dragon`;
   app.removeAttribute('aria-busy'); route(); addEventListener('hashchange', route); })

@@ -1,4 +1,4 @@
-// 승패 기반 레이팅과 티어. 근거: docs/statistics/02, 04, 05
+// 승률 모델(기본: 등급표 MMR)·레이팅·팀 편성. 근거: docs/statistics/02, 04, 05, 06, 07
 // OpenSkill(Weng-Lin) Plackett-Luce 모델을 2팀 내전용으로 옮겼다. openskill.js 기본값과 같은 결과(아래 assert).
 const MU = 25, SIGMA = 25 / 3, BETA = 25 / 6, KAPPA = 1e-4;
 const TAU = 25 / 300;          // 판마다 σ를 조금 키워 실력 변화를 따라가게 함 (openskill.py 기본값)
@@ -61,8 +61,18 @@ const idKey = id => String(id).toLowerCase().replace(/\s/g, ''); // 손으로 �
 
 // matches.json + history.json → 시간순 경기 목록(같은 경기는 하나로).
 // 두 쪽에 다 있는 경기는 상세 기록(matches.json: game_id·시각·진영) 쪽을 남기고, 과거 기록의 MVP/ACE·라인 순서만 붙인다.
-// lineup: [승리팀, 패배팀] 탑→서폿 순서(과거 기록에서 온 경기만). lanes: true는 과거 기록에만 있는 경기.
-function allGames(matches, history = []) {
+// lineup: [승리팀, 패배팀] 탑→서폿 순서. 과거 기록에서 오거나, players(선수 기록, '인원' 또는 '라이엇ID'·'라인')로 만든다.
+// lanes: true는 과거 기록에만 있는 경기.
+function allGames(matches, history = [], players = []) {
+  // 상세 기록에만 있는 경기: 선수 기록의 라인(자동 추정)으로 lineup을 만든다. 한 팀에서 라인이 겹치거나 빠지면 만들지 않는다.
+  const laneOf = new Map(players.map(r => [`${r.game_id}|${r['인원'] ?? r['라이엇ID']}`, r['라인']]));
+  const lineupOf = m => {
+    const [b, r] = [m['블루 팀'], m['레드 팀']].map(s => s.split(', '));
+    const order = t => TEAM_LANES.map(l => t.find(id => laneOf.get(`${m.game_id}|${id}`) === l));
+    const ob = order(b), or = order(r);
+    if ([...ob, ...or].some(x => !x)) return undefined;
+    return m['승리 진영'] === '블루' ? [ob, or] : [or, ob];
+  };
   const canon = new Map(matches.flatMap(m => [...m['블루 팀'].split(', '), ...m['레드 팀'].split(', ')]).map(id => [idKey(id), id]));
   const id = x => canon.get(idKey(x)) ?? String(x).trim();
   const H = history.map(h => {
@@ -75,7 +85,7 @@ function allGames(matches, history = []) {
   const live = matches.map(m => {
     const [w, l] = sides(m);
     const i = H.findIndex((h, j) => !used.has(j) && Math.abs(Date.parse(h['날짜']) - Date.parse(m['날짜'])) <= 864e5 && sides(h)[0] === w && sides(h)[1] === l);
-    if (i < 0) return m;
+    if (i < 0) { const lineup = lineupOf(m); return lineup ? { ...m, lineup } : m; }
     used.add(i);
     return { ...m, mvp: H[i].mvp, ace: H[i].ace, lineup: H[i].lineup };
   });
@@ -123,10 +133,11 @@ function replay(games, seeds = {}, onGame, mvpW = MVP_W) {
 // ── 승률 모델 (갈아끼우는 단위) ──
 // 모델 = {
 //   name, desc,
-//   fit(games, { seeds, onGame }) → Map(id → { mu, sigma, ... })
-//       games: allGames() 결과(시간순). onGame(m, blue, red)가 있으면 각 경기 직전 추정치로 호출(온라인 검증용).
-//   winProb(a, b) → a팀 승리 확률. a, b: [{ mu, sigma }, ...]
-//   sub, off — 부라인·선호 밖 라인 배정 시 mu에서 뺄 값(그 모델의 mu 단위)
+//   fit(games, { seeds, grades, onGame }) → Map(id → { mu, sigma, ... })
+//       games: allGames() 결과(시간순). onGame(m, blue, red)가 있으면 각 경기 직전, 그 경기에 선 라인 기준 실력으로 호출(온라인 검증용).
+//   atLane(p, lane) → { mu, sigma }: p(fit 결과 + 선호 lanes)가 그 라인에 섰을 때의 실력. 생략하면 mu − 라인 감점.
+//   winProb(a, b) → a팀 승리 확률. a, b: [atLane 결과, ...]
+//   sub, off — 부라인·선호 밖 라인 배정 감점(라인 배정 순서를 정하는 데 쓰고, atLane 기본값에서는 mu에서도 뺀다)
 // }
 // 새 모델은 MODELS에 한 줄 추가하면 된다. 비교: node compare_models.js
 // 고르기: 사이트 주소에 ?model=이름 (없으면 기본), 코드에서는 rateAll·brier·buildTeams의 model 옵션.
@@ -172,20 +183,48 @@ function ridgeModel(name, desc, lambda) {
   };
 }
 
+// 등급표 MMR (docs/statistics/07-grade-mmr.md): 각자 그 라인 등급 → MMR, 팀 평균 차 D → Elo 1/(1+10^(−D/400)).
+// 등급표는 사람이 정한다(data/grades.json). 경기 결과로 갱신하지 않는다 — 188판 검증에서 갱신하면 오히려 3%p 나빠졌다.
+const GRADE_MMR = [2500, 2000, 1350, 1000, 700, 200]; // 0등급(최상) ~ 5등급(최하). 간격이 일정하지 않다
+const NEW_GRADE = 3;  // 등급표에 없는 사람. 검증 때 쓴 값이고 정식 규칙은 아직 없다(07 '특수 규칙')
+const gradeMmr = g => { const i = Math.floor(g), f = g - i; return f ? GRADE_MMR[i] * (1 - f) + GRADE_MMR[i + 1] * f : GRADE_MMR[i]; }; // 2.5 같은 반 등급은 사이 값
+function gradeModel(name, desc) {
+  // 등급 없는 라인은 그 사람의 가장 낮은 등급. 라인을 모르면(라인 기록 없는 경기) 등급 평균
+  const atLane = (p, lane) => ({ mu: !p.grades ? gradeMmr(NEW_GRADE) : lane == null ? p.mu : p.grades[lane] ?? Math.min(...Object.values(p.grades)), sigma: 0 });
+  const mean = t => t.reduce((s, p) => s + p.mu, 0) / t.length;
+  return {
+    name, desc, sub: SUB_PENALTY, off: OFF_PENALTY, atLane, // 감점은 라인 배정 순서에만 쓰고 실력에서는 빼지 않는다(등급에 이미 들어 있음)
+    winProb: (a, b) => 1 / (1 + 10 ** (-(mean(a) - mean(b)) / 400)),
+    fit(games, { grades = [], onGame } = {}) {
+      const T = new Map(grades.map(r => [idKey(r['이름']), Object.fromEntries(TEAM_LANES.filter(l => Number.isFinite(r[l]) && r[l] >= 0 && r[l] <= 5).map(l => [l, gradeMmr(r[l])]))]).filter(([, g]) => Object.keys(g).length));
+      const info = id => { const g = T.get(idKey(id)); return g ? { mu: mean(Object.values(g).map(mu => ({ mu }))), sigma: 0, grades: g } : { mu: gradeMmr(NEW_GRADE), sigma: 0 }; };
+      if (onGame) for (const m of [...games].sort((x, y) => when(x).localeCompare(when(y)))) {
+        const lane = new Map((m.lineup ?? []).flatMap(t => t.map((id, i) => [id, TEAM_LANES[i]])));
+        const at = id => atLane(info(id), lane.get(id));
+        onGame(m, m['블루 팀'].split(', ').map(at), m['레드 팀'].split(', ').map(at));
+      }
+      return new Map([...new Set(games.flatMap(m => [...m['블루 팀'].split(', '), ...m['레드 팀'].split(', ')]))].map(id => [id, info(id)]));
+    },
+  };
+}
+
 const MODELS = Object.fromEntries([
-  openskillModel('openskill-mvp', 'OpenSkill 승패 + 과거 MVP/ACE (기본, 과거 188판 Brier 0.237)', MVP_W),
+  gradeModel('grade', '등급표 MMR + Elo (기본, 07 문서. 고정 등급표, 경기로 갱신 안 함)'),
+  openskillModel('openskill-mvp', 'OpenSkill 승패 + 과거 MVP/ACE (과거 188판 Brier 0.237)', MVP_W),
   openskillModel('openskill', 'OpenSkill 승패만', 0),
   ridgeModel('ridge', '로지스틱 회귀(팀 Bradley-Terry) + 릿지 λ=10, 경기마다 재학습', 10),
 ].map(m => [m.name, m]));
-const MODEL = MODELS[globalThis.location ? new URLSearchParams(location.search).get('model') : ''] ?? MODELS['openskill-mvp'];
+for (const m of Object.values(MODELS)) m.atLane ??= (p, lane) => ({ mu: p.mu - lanePenalty(p, lane, m), sigma: p.sigma });
+const MODEL = MODELS[globalThis.location ? new URLSearchParams(location.search).get('model') : ''] ?? MODELS.grade;
 
 // → Map(라이엇ID → { mu, sigma, score, games, last, provisional, dormant, tier, ...모델별 값 })
 // mu, sigma는 고른 모델(model)의 실력 추정. 팀 편성은 mu, sigma(predictWin, buildTeams).
 // score/tier는 연구용 표시값(사이트에는 안 보임).
 // ponytail: 히스테리시스(승급/강등 버퍼)는 직전 티어를 저장해야 해서 생략. 티어가 자주 튀면 추가.
-function rateAll(matches, { history = [], seeds = {}, model = MODEL } = {}) {
-  const games = allGames(matches, history);
-  const R = model.fit(games, { seeds });
+// players: 선수 기록(라인으로 lineup을 만든다), grades·seeds 등 나머지 옵션은 모델에 그대로 넘긴다.
+function rateAll(matches, { history = [], players = [], model = MODEL, ...ctx } = {}) {
+  const games = allGames(matches, history, players);
+  const R = model.fit(games, ctx);
   const seen = new Map(); // 판 수·마지막 경기일은 모델과 무관하게 여기서 센다
   for (const m of games) for (const id of [...m['블루 팀'].split(', '), ...m['레드 팀'].split(', ')]) seen.set(id, { games: (seen.get(id)?.games ?? 0) + 1, last: m['날짜'] });
   const latest = games.reduce((t, m) => Math.max(t, Date.parse(m['날짜'])), 0);
@@ -221,9 +260,9 @@ const predictWin = (a, b, model = MODEL) => model.winProb(a, b);
 
 // 지금까지 경기를 매판 직전 추정치로 예측했을 때의 Brier 점수. 0.25 = 동전 던지기
 // skip: 앞의 몇 판은 모두 초기값이라 점수에서 뺄 수 있다.
-function brier(matches, { history = [], seeds = {}, skip = 0, model = MODEL } = {}) {
+function brier(matches, { history = [], players = [], skip = 0, model = MODEL, ...ctx } = {}) {
   let s = 0, n = 0, i = 0;
-  model.fit(allGames(matches, history), { seeds, onGame: (m, blue, red) => {
+  model.fit(allGames(matches, history, players), { ...ctx, onGame: (m, blue, red) => {
     if (i++ < skip) return;
     s += (model.winProb(blue, red) - (m['승리 진영'] === '블루' ? 1 : 0)) ** 2; n++;
   } });
@@ -254,7 +293,7 @@ function buildTeams(pool, rng = Math.random, model = MODEL) {
     if (m.toString(2).split('1').length !== 6) continue;
     const A = pool.filter((_, i) => m >> i & 1), B = pool.filter((_, i) => !(m >> i & 1));
     const la = bestLineup(A, model), lb = bestLineup(B, model);
-    const eff = (t, l) => t.map((p, k) => ({ mu: p.mu - lanePenalty(p, l.lanes[k], model), sigma: p.sigma }));
+    const eff = (t, l) => t.map((p, k) => model.atLane(p, l.lanes[k]));
     const p = model.winProb(eff(A, la), eff(B, lb));
     const side = (t, l) => t.map((x, k) => ({ id: x.id, lane: l.lanes[k] })).sort((x, y) => TEAM_LANES.indexOf(x.lane) - TEAM_LANES.indexOf(y.lane));
     cands.push({ gap: Math.abs(p - 0.5), p, penalty: la.pen + lb.pen, A: side(A, la), B: side(B, lb) });
@@ -296,10 +335,18 @@ function buildTeams(pool, rng = Math.random, model = MODEL) {
   const R2 = rateAll([], { history: [{ ...hist[0], MVP: null, ACE: null }], model: MODELS['openskill-mvp'] });
   console.assert(R2.get('a#1')?.mu === R2.get('b#1')?.mu && R2.size === 10 && !R2.has('null'), 'MVP/ACE 없는 경기', [...R2]);
   // 모든 모델이 계약을 지키는지: 실력 추정 10명, 이긴 팀이 더 높게, 승률 대칭, 편성 동작
+  const grades = [{ '이름': 'a#1', '탑': 0 }, { '이름': 'F #1', '탑': 5 }]; // 등급표 모델용(이긴 쪽 최상, 진 쪽 최하). 다른 모델은 무시
   for (const md of Object.values(MODELS)) {
-    const Rm = rateAll(live, { model: md }), w = Rm.get('A#1'), l = Rm.get('F#1');
-    const p = md.winProb([w], [l]);
-    console.assert(Rm.size === 10 && w.mu > l.mu && Math.abs(p + md.winProb([l], [w]) - 1) < 1e-9 && p > 0.5 && typeof md.sub === 'number', `모델 계약: ${md.name}`, [...Rm]);
-    console.assert(buildTeams(pool, () => 0, md).blue.length === 5 && brier(live, { model: md }) <= 0.25 + 1e-6, `모델 편성·검증: ${md.name}`);
+    const Rm = rateAll(live, { model: md, grades }), w = Rm.get('A#1'), l = Rm.get('F#1');
+    const p = md.winProb([md.atLane(w, '탑')], [md.atLane(l, '탑')]);
+    console.assert(Rm.size === 10 && w.mu > l.mu && Math.abs(p + md.winProb([md.atLane(l, '탑')], [md.atLane(w, '탑')]) - 1) < 1e-9 && p > 0.5 && typeof md.sub === 'number', `모델 계약: ${md.name}`, [...Rm]);
+    console.assert(buildTeams(pool, () => 0, md).blue.length === 5 && brier(live, { model: md, grades }) <= 0.25 + 1e-6, `모델 편성·검증: ${md.name}`);
   }
+  // 등급표 문서(07)의 예시: 11/28 마지막 경기 1팀 평균 1400 vs 2팀 1010 → 1팀 90.4%
+  const g = MODELS.grade, team = mmrs => mmrs.map(mu => ({ mu, sigma: 0 }));
+  console.assert(Math.abs(g.winProb(team([1000, 1000, 2000, 1000, 2000]), team([700, 1000, 1000, 1350, 1000])) - 0.904) < 1e-3, '등급표 예시 90.4%');
+  // 등급 없는 라인 → 가장 낮은 등급, 등급표에 없는 사람 → 3등급, 반 등급 → 사이 값
+  const oj = g.fit([], { grades: [{ '이름': '오재오', '탑': 3, '서폿': 2 }] });
+  const jae = { ...g.fit(live, { grades: [{ '이름': 'A#1', '탑': 3, '서폿': 2 }] }).get('A#1') };
+  console.assert(g.atLane(jae, '정글').mu === 1000 && g.atLane(jae, '서폿').mu === 1350 && g.atLane({ mu: 25 }, '탑').mu === 1000 && gradeMmr(2.5) === 1175 && oj.size === 0, '등급표 특수 규칙');
 }
