@@ -87,14 +87,17 @@ function allGames(matches, history = []) {
 // 2026-11-28 이후 경기는 MVP/ACE를 기록하지 않기로 함 → MVP/ACE 칸이 빈 경기는 승패만 반영, 과거 초과분은 그대로 유지(06 §8.4).
 const MVP_W = 80;   // 라인 기대치 대비 판당 초과 MVP/ACE 1회 = μ 80. 과거 188판 backtest(06 §8)
 const MVP_K = 5;    // 수축: 5판 치르기 전까지는 초과분의 절반 이하만 반영
-const skillOf = r => r.mu + MVP_W * (r.mv ?? 0) / ((r.mn ?? 0) + MVP_K);
+// ponytail: 라인 감점은 전체 μ에 고정값을 빼는 근사. 1인당 판 수가 라인별로도 충분해지면 라인별 레이팅으로 교체.
+const SUB_PENALTY = 2;   // 부라인 배정 시 μ 감점(OpenSkill 모델). 과거 188판에서 주라인 외 감점 2~5가 가장 나았다(06 §8)
+const OFF_PENALTY = 5;   // 선호하지 않은 라인 배정 시 μ 감점(OpenSkill 모델)
 
 // 경기를 시간순으로 재생하며 레이팅을 갱신한다. seeds: { 라이엇ID: 초기 μ } (운영진 평가 등, 없으면 MU)
 // onGame(m, blue, red): 갱신 직전 실력(μ에 MVP/ACE 반영, σ)으로 호출 — 온라인 검증·추이 그래프용
-// games는 allGames()의 결과나 matches.json 그대로.
-function replay(games, seeds = {}, onGame) {
+// games는 allGames()의 결과나 matches.json 그대로. mvpW = 0이면 승패만.
+function replay(games, seeds = {}, onGame, mvpW = MVP_W) {
   const R = new Map();
   const get = id => R.get(id) ?? { mu: seeds[id] ?? MU, sigma: SIGMA, games: 0, mv: 0, mn: 0 };
+  const skillOf = r => r.mu + mvpW * (r.mv ?? 0) / ((r.mn ?? 0) + MVP_K);
   const eff = id => { const r = get(id); return { ...r, mu: skillOf(r), wl: r.mu }; };
   const lane = { mvp: [0, 0, 0, 0, 0], ace: [0, 0, 0, 0, 0], n: 0 };
   const rate = (k, l) => (lane[k][l] + 1) / (lane.n + 5); // 사전값 0.2(5명 중 1명)
@@ -113,19 +116,80 @@ function replay(games, seeds = {}, onGame) {
       lane.mvp[win.indexOf(m.mvp)]++; lane.ace[lose.indexOf(m.ace)]++; lane.n++;
     }
   }
+  for (const r of R.values()) { r.wl = r.mu; r.mu = skillOf(r); } // 최종값도 onGame과 같은 실력(μ)으로
   return R;
 }
 
-// → Map(라이엇ID → { mu, sigma, wl, score, games, last, provisional, dormant, tier })
-// mu = 승패 레이팅(wl)에 MVP/ACE 초과분을 더한 실력 추정. 팀 편성은 mu, sigma(predictWin, buildTeams).
-// score/tier는 화면 표시용.
+// ── 승률 모델 (갈아끼우는 단위) ──
+// 모델 = {
+//   name, desc,
+//   fit(games, { seeds, onGame }) → Map(id → { mu, sigma, ... })
+//       games: allGames() 결과(시간순). onGame(m, blue, red)가 있으면 각 경기 직전 추정치로 호출(온라인 검증용).
+//   winProb(a, b) → a팀 승리 확률. a, b: [{ mu, sigma }, ...]
+//   sub, off — 부라인·선호 밖 라인 배정 시 mu에서 뺄 값(그 모델의 mu 단위)
+// }
+// 새 모델은 MODELS에 한 줄 추가하면 된다. 비교: node compare_models.js
+// 고르기: 사이트 주소에 ?model=이름 (없으면 기본), 코드에서는 rateAll·brier·buildTeams의 model 옵션.
+
+// TrueSkill 2팀 식: Φ(Δμ / √(nβ² + Σσ²)), n = 양 팀 총 인원
+const tsWinProb = (a, b) => {
+  const all = [...a, ...b], sum = t => t.reduce((s, p) => s + p.mu, 0);
+  return normCdf((sum(a) - sum(b)) / Math.sqrt(all.length * PRED_BETA ** 2 + all.reduce((s, p) => s + p.sigma ** 2, 0)));
+};
+
+const openskillModel = (name, desc, mvpW) => ({
+  name, desc, sub: SUB_PENALTY, off: OFF_PENALTY, winProb: tsWinProb,
+  fit: (games, { seeds = {}, onGame } = {}) => replay(games, seeds, onGame, mvpW),
+});
+
+// 팀 Bradley-Terry 로지스틱 회귀 + 릿지(L2). 경기마다 처음부터 다시 맞춘다(배치 학습). mu = 로짓 단위 계수, sigma 없음.
+// seeds는 쓰지 않는다. 과거 188판: Brier ≈ 0.25 (승패만 쓴 OpenSkill과 비슷, 06 §8)
+function ridgeModel(name, desc, lambda) {
+  const fitBeta = games => {
+    const beta = new Map(), n = new Map(), b = id => beta.get(id) ?? 0;
+    const sides = games.map(m => { const bl = m['블루 팀'].split(', '), rd = m['레드 팀'].split(', '); return m['승리 진영'] === '블루' ? [bl, rd] : [rd, bl]; });
+    sides.flat(2).forEach(id => n.set(id, (n.get(id) ?? 0) + 1));
+    for (let it = 0; it < 200; it++) { // 대각 뉴턴(감쇠 0.5): 판 수가 적은 사람도 발산하지 않는다
+      const g = new Map();
+      for (const [w, l] of sides) {
+        const e = 1 - 1 / (1 + Math.exp(-(w.reduce((s, id) => s + b(id), 0) - l.reduce((s, id) => s + b(id), 0))));
+        w.forEach(id => g.set(id, (g.get(id) ?? 0) + e)); l.forEach(id => g.set(id, (g.get(id) ?? 0) - e));
+      }
+      for (const [id, k] of n) beta.set(id, b(id) + 0.5 * ((g.get(id) ?? 0) - 2 * lambda * b(id)) / (0.25 * k + 2 * lambda));
+    }
+    return id => ({ mu: b(id), sigma: 0 });
+  };
+  return {
+    name, desc, sub: 0.04, off: 0.1, // 로짓 단위. OpenSkill 쪽 감점 2·5와 비슷한 승률 차이
+    winProb: (a, b) => 1 / (1 + Math.exp(-(a.reduce((s, p) => s + p.mu, 0) - b.reduce((s, p) => s + p.mu, 0)))),
+    fit(games, { onGame } = {}) {
+      const sorted = [...games].sort((x, y) => when(x).localeCompare(when(y)));
+      // ponytail: 온라인 검증 때 경기마다 다시 맞춰 O(n²). 경기 수천 판이 되면 주기적 재학습으로.
+      if (onGame) sorted.forEach((m, i) => { const P = fitBeta(sorted.slice(0, i)); onGame(m, m['블루 팀'].split(', ').map(P), m['레드 팀'].split(', ').map(P)); });
+      const P = fitBeta(sorted);
+      return new Map([...new Set(sorted.flatMap(m => [...m['블루 팀'].split(', '), ...m['레드 팀'].split(', ')]))].map(id => [id, P(id)]));
+    },
+  };
+}
+
+const MODELS = Object.fromEntries([
+  openskillModel('openskill-mvp', 'OpenSkill 승패 + 과거 MVP/ACE (기본, 과거 188판 Brier 0.237)', MVP_W),
+  openskillModel('openskill', 'OpenSkill 승패만', 0),
+  ridgeModel('ridge', '로지스틱 회귀(팀 Bradley-Terry) + 릿지 λ=10, 경기마다 재학습', 10),
+].map(m => [m.name, m]));
+const MODEL = MODELS[globalThis.location ? new URLSearchParams(location.search).get('model') : ''] ?? MODELS['openskill-mvp'];
+
+// → Map(라이엇ID → { mu, sigma, score, games, last, provisional, dormant, tier, ...모델별 값 })
+// mu, sigma는 고른 모델(model)의 실력 추정. 팀 편성은 mu, sigma(predictWin, buildTeams).
+// score/tier는 연구용 표시값(사이트에는 안 보임).
 // ponytail: 히스테리시스(승급/강등 버퍼)는 직전 티어를 저장해야 해서 생략. 티어가 자주 튀면 추가.
-function rateAll(matches, { history = [], seeds = {} } = {}) {
+function rateAll(matches, { history = [], seeds = {}, model = MODEL } = {}) {
   const games = allGames(matches, history);
-  const R = replay(games, seeds);
-  for (const r of R.values()) { r.wl = r.mu; r.mu = skillOf(r); }
+  const R = model.fit(games, { seeds });
+  const seen = new Map(); // 판 수·마지막 경기일은 모델과 무관하게 여기서 센다
+  for (const m of games) for (const id of [...m['블루 팀'].split(', '), ...m['레드 팀'].split(', ')]) seen.set(id, { games: (seen.get(id)?.games ?? 0) + 1, last: m['날짜'] });
   const latest = games.reduce((t, m) => Math.max(t, Date.parse(m['날짜'])), 0);
-  const all = [...R.values()];
+  const all = [...R.entries()].map(([id, r]) => Object.assign(r, seen.get(id)));
   for (const r of all) {
     r.score = r.mu - Z * r.sigma;
     r.dormant = latest - Date.parse(r.last) > DORMANT_DAYS * 864e5;
@@ -143,9 +207,6 @@ function rateAll(matches, { history = [], seeds = {} } = {}) {
 }
 
 // ── 팀 편성 (근거: docs/statistics/06-team-balance.md) ──
-// ponytail: 라인 감점은 전체 μ에 고정값을 빼는 근사. 1인당 판 수가 라인별로도 충분해지면 라인별 레이팅으로 교체.
-const SUB_PENALTY = 2;   // 부라인 배정 시 μ 감점. 과거 188판에서 주라인 외 감점 2~5가 가장 나았다(06 §8)
-const OFF_PENALTY = 5;   // 선호하지 않은 라인 배정 시 μ 감점
 const BALANCE_EPS = 0.02; // 최적 |P − 0.5|에서 이만큼 안쪽 조합은 동급으로 보고 무작위 선택
 
 // 표준정규 CDF (Abramowitz-Stegun 7.1.26, 오차 < 1.5e-7)
@@ -155,31 +216,28 @@ function normCdf(x) {
   return x >= 0 ? 1 - e / 2 : e / 2;
 }
 
-// A팀 승리 확률. a, b: [{mu, sigma}, ...]. TrueSkill 2팀 식: Φ(Δμ / √(nβ² + Σσ²)), n = 양 팀 총 인원
-function predictWin(a, b) {
-  const all = [...a, ...b], sum = t => t.reduce((s, p) => s + p.mu, 0);
-  return normCdf((sum(a) - sum(b)) / Math.sqrt(all.length * PRED_BETA ** 2 + all.reduce((s, p) => s + p.sigma ** 2, 0)));
-}
+// A팀 승리 확률. a, b: [{mu, sigma}, ...] — 고른 모델의 식
+const predictWin = (a, b, model = MODEL) => model.winProb(a, b);
 
-// 지금까지 경기를 매판 직전 레이팅으로 예측했을 때의 Brier 점수. 0.25 = 동전 던지기
+// 지금까지 경기를 매판 직전 추정치로 예측했을 때의 Brier 점수. 0.25 = 동전 던지기
 // skip: 앞의 몇 판은 모두 초기값이라 점수에서 뺄 수 있다.
-function brier(matches, { history = [], seeds = {}, skip = 0 } = {}) {
+function brier(matches, { history = [], seeds = {}, skip = 0, model = MODEL } = {}) {
   let s = 0, n = 0, i = 0;
-  replay(allGames(matches, history), seeds, (m, blue, red) => {
+  model.fit(allGames(matches, history), { seeds, onGame: (m, blue, red) => {
     if (i++ < skip) return;
-    s += (predictWin(blue, red) - (m['승리 진영'] === '블루' ? 1 : 0)) ** 2; n++;
-  });
+    s += (model.winProb(blue, red) - (m['승리 진영'] === '블루' ? 1 : 0)) ** 2; n++;
+  } });
   return n ? s / n : NaN;
 }
 
-const lanePenalty = (p, lane) => !p.lanes?.length || p.lanes[0] === lane ? 0 : p.lanes.includes(lane) ? SUB_PENALTY : OFF_PENALTY;
+const lanePenalty = (p, lane, model = MODEL) => !p.lanes?.length || p.lanes[0] === lane ? 0 : p.lanes.includes(lane) ? model.sub : model.off;
 const PERMS = (function perms(xs) { return xs.length ? xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map(r => [x, ...r])) : [[]]; })(TEAM_LANES);
 
 // 5명 → 감점 합이 가장 작은 라인 배정
-function bestLineup(team) {
+function bestLineup(team, model = MODEL) {
   let best = null;
   for (const lanes of PERMS) {
-    const pen = team.reduce((s, p, k) => s + lanePenalty(p, lanes[k]), 0);
+    const pen = team.reduce((s, p, k) => s + lanePenalty(p, lanes[k], model), 0);
     if (!best || pen < best.pen) best = { pen, lanes };
   }
   return best;
@@ -189,15 +247,15 @@ function bestLineup(team) {
 // 반환: { blue: [{id, lane}], red: [...], p: 블루 승리 확률, penalty: 라인 감점 합 }
 // 126가지 5:5 분할을 전부 평가 → |P − 0.5|가 최소에서 BALANCE_EPS 안쪽 → 그중 라인 감점 최소 → 무작위.
 // 무작위 선택은 같은 조합 반복을 막아 개인 실력 추정도 빨라지게 한다(01 §3.2).
-function buildTeams(pool, rng = Math.random) {
+function buildTeams(pool, rng = Math.random, model = MODEL) {
   if (pool.length !== 10) throw new Error(`10명이 필요합니다 (현재 ${pool.length}명)`);
   const cands = [];
   for (let m = 1; m < 1 << 10; m += 2) {           // 0번은 항상 A팀 → 좌우 대칭 중복 제거
     if (m.toString(2).split('1').length !== 6) continue;
     const A = pool.filter((_, i) => m >> i & 1), B = pool.filter((_, i) => !(m >> i & 1));
-    const la = bestLineup(A), lb = bestLineup(B);
-    const eff = (t, l) => t.map((p, k) => ({ mu: p.mu - lanePenalty(p, l.lanes[k]), sigma: p.sigma }));
-    const p = predictWin(eff(A, la), eff(B, lb));
+    const la = bestLineup(A, model), lb = bestLineup(B, model);
+    const eff = (t, l) => t.map((p, k) => ({ mu: p.mu - lanePenalty(p, l.lanes[k], model), sigma: p.sigma }));
+    const p = model.winProb(eff(A, la), eff(B, lb));
     const side = (t, l) => t.map((x, k) => ({ id: x.id, lane: l.lanes[k] })).sort((x, y) => TEAM_LANES.indexOf(x.lane) - TEAM_LANES.indexOf(y.lane));
     cands.push({ gap: Math.abs(p - 0.5), p, penalty: la.pen + lb.pen, A: side(A, la), B: side(B, lb) });
   }
@@ -214,10 +272,10 @@ function buildTeams(pool, rng = Math.random) {
 {
   const P = (mu, sigma = SIGMA) => ({ mu, sigma });
   console.assert(Math.abs(normCdf(1.96) - 0.975) < 1e-3 && Math.abs(normCdf(-1) - 0.1587) < 1e-3, 'normCdf');
-  console.assert(Math.abs(predictWin([P(25)], [P(25)]) - 0.5) < 1e-6 && predictWin([P(30)], [P(25)]) > 0.5, 'predictWin');
+  console.assert(Math.abs(tsWinProb([P(25)], [P(25)]) - 0.5) < 1e-6 && tsWinProb([P(30)], [P(25)]) > 0.5, 'tsWinProb');
   // 라인별 2명씩, 실력차 큰 10명 → 모두 주라인, 블루 승률 0.5 근처, 10명 정확히 한 번씩
   const pool = TEAM_LANES.flatMap((l, i) => [{ id: `${l}1`, mu: 40 - i, sigma: 3, lanes: [l] }, { id: `${l}2`, mu: 20 + i, sigma: 3, lanes: [l] }]);
-  const t = buildTeams(pool, () => 0);
+  const t = buildTeams(pool, () => 0, MODELS['openskill-mvp']); // 아래 수치는 OpenSkill μ 단위 기준
   const ids = [...t.blue, ...t.red].map(x => x.id).sort().join();
   console.assert(t.penalty === 0 && Math.abs(t.p - 0.5) < 0.1 && ids === pool.map(x => x.id).sort().join(), 'buildTeams', t);
   console.assert([...t.blue, ...t.red].every(x => x.id.startsWith(x.lane)), 'buildTeams 주라인', t);
@@ -232,9 +290,16 @@ function buildTeams(pool, rng = Math.random) {
   const live = [{ '날짜': '2026-11-25', '시작 시각': '23:39', '블루 팀': L.join(', '), '레드 팀': W.join(', '), '승리 진영': '레드' }];
   const merged = allGames(live, hist);
   console.assert(merged.length === 1 && merged[0]['시작 시각'] === '23:39' && merged[0]['날짜'] === '2026-11-25' && merged[0].mvp === 'A#1' && !merged[0].lanes, 'allGames 중복 제거(상세 기록 우선)', merged);
-  const R = rateAll(live, { history: hist });
+  const R = rateAll(live, { history: hist, model: MODELS['openskill-mvp'] });
   console.assert(R.get('A#1').mu > R.get('B#1').mu && R.get('F#1').mu > R.get('G#1').mu && R.size === 10, 'MVP/ACE 반영', [...R]);
   // MVP/ACE 칸이 빈 경기는 승패만 반영: 같은 팀 안에서 실력 차가 생기지 않는다
-  const R2 = rateAll([], { history: [{ ...hist[0], MVP: null, ACE: null }] });
+  const R2 = rateAll([], { history: [{ ...hist[0], MVP: null, ACE: null }], model: MODELS['openskill-mvp'] });
   console.assert(R2.get('a#1')?.mu === R2.get('b#1')?.mu && R2.size === 10 && !R2.has('null'), 'MVP/ACE 없는 경기', [...R2]);
+  // 모든 모델이 계약을 지키는지: 실력 추정 10명, 이긴 팀이 더 높게, 승률 대칭, 편성 동작
+  for (const md of Object.values(MODELS)) {
+    const Rm = rateAll(live, { model: md }), w = Rm.get('A#1'), l = Rm.get('F#1');
+    const p = md.winProb([w], [l]);
+    console.assert(Rm.size === 10 && w.mu > l.mu && Math.abs(p + md.winProb([l], [w]) - 1) < 1e-9 && p > 0.5 && typeof md.sub === 'number', `모델 계약: ${md.name}`, [...Rm]);
+    console.assert(buildTeams(pool, () => 0, md).blue.length === 5 && brier(live, { model: md }) <= 0.25 + 1e-6, `모델 편성·검증: ${md.name}`);
+  }
 }

@@ -59,7 +59,7 @@
 
 | 파일 | 내용 |
 |---|---|
-| [06-team-balance.md](06-team-balance.md) | **편성 (1차 목적)**: 승률 예측, 라인 감점, 시드, 전수 탐색, 점수 차 활용, 결과 지표 |
+| [06-team-balance.md](06-team-balance.md) | **편성 (1차 목적)**: 승률 예측, 라인 감점, 시드, 전수 탐색, 점수 차 활용, 결과 지표, 모델 갈아끼우기(§9) |
 | [01-data-audit.md](01-data-audit.md) | 현재 데이터에 무엇이 있고, 무엇이 문제인가 |
 | [02-skill-rating.md](02-skill-rating.md) | 승패 기반 레이팅: Elo / Glicko-2 / TrueSkill / OpenSkill / Bradley-Terry / RAPM 비교와 선택 |
 | [03-performance-score.md](03-performance-score.md) | 개인 지표: 지표 선택, 라인별 표준화, 예측 입력 후보로서의 조건 |
