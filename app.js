@@ -12,7 +12,7 @@ let games = [], pg = new Map(), personOf = id => id;
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
 const sum = (rows, k) => rows.reduce((s, r) => s + (r[k] ?? 0), 0);
 const avg = (rows, k) => { const v = rows.map(r => r[k]).filter(x => x != null); return v.length ? v.reduce((a, b) => a + b, 0) / v.length : null; };
-const pct = x => x == null ? '-' : `${Math.round(x * 100)}%`;
+const pct = x => x == null ? '-' : `${(x * 100).toFixed(2)}%`;
 const fmt = n => n == null ? '-' : Math.round(n).toLocaleString();
 const signed = n => n == null ? '-' : `<span class="${n >= 0 ? 'up' : 'down'}">${n >= 0 ? '+' : '−'}${Math.abs(Math.round(n)).toLocaleString()}</span>`;
 const byLane = (a, b) => LANES.indexOf(a['라인']) - LANES.indexOf(b['라인']);
@@ -48,7 +48,7 @@ function groupBy(rows, key) {
 
 function winBar(rows) {
   const r = wins(rows) / rows.length;
-  return `<div class="row" style="gap:8px"><b class="num" style="width:3em;text-align:right">${pct(r)}</b>
+  return `<div class="row" style="gap:8px"><b class="num" style="width:5em;text-align:right">${pct(r)}</b>
     <div class="bar" style="width:60px"><i style="width:${r * 100}%"></i></div>
     <span class="muted small">${record(rows)}</span></div>`;
 }
@@ -377,7 +377,7 @@ function playerDetail(id) {
   const tile = (label, mine, all, { ratio = false, digits = 1 } = {}) => {
     const show = v => v == null ? '-' : ratio ? pct(v) : v.toFixed(digits);
     const diff = mine == null || all == null ? null : (mine - all) * (ratio ? 100 : 1);
-    const d = diff == null ? '' : `<span class="${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff).toFixed(1)}${ratio ? '%p' : ''}</span>`;
+    const d = diff == null ? '' : `<span class="${diff >= 0 ? 'up' : 'down'}">${diff >= 0 ? '▲' : '▼'} ${Math.abs(diff).toFixed(ratio ? 2 : 1)}${ratio ? '%p' : ''}</span>`;
     return `<div class="tile"><div class="k">${label}</div><div class="v">${show(mine)}</div>
       <div class="d muted">평균 ${show(all)} ${d}</div></div>`;
   };
