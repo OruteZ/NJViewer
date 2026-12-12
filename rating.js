@@ -272,12 +272,14 @@ function brier(matches, { history = [], players = [], skip = 0, model = MODEL, .
 const lanePenalty = (p, lane, model = MODEL) => !p.lanes?.length || p.lanes[0] === lane ? 0 : p.lanes.includes(lane) ? model.sub : model.off;
 const PERMS = (function perms(xs) { return xs.length ? xs.flatMap((x, i) => perms([...xs.slice(0, i), ...xs.slice(i + 1)]).map(r => [x, ...r])) : [[]]; })(TEAM_LANES);
 
-// 5명 → 감점 합이 가장 작은 라인 배정
-function bestLineup(team, model = MODEL) {
+// 5명 → 감점 합이 가장 작은 라인 배정.
+// strong: 선호 대신 팀 실력 합(model.atLane)이 가장 큰 배정. 같으면 감점이 작은 쪽
+function bestLineup(team, model = MODEL, strong = false) {
   let best = null;
   for (const lanes of PERMS) {
     const pen = team.reduce((s, p, k) => s + lanePenalty(p, lanes[k], model), 0);
-    if (!best || pen < best.pen) best = { pen, lanes };
+    const str = strong ? team.reduce((s, p, k) => s + model.atLane(p, lanes[k]).mu, 0) : 0;
+    if (!best || str > best.str || str === best.str && pen < best.pen) best = { pen, str, lanes };
   }
   return best;
 }
@@ -286,13 +288,14 @@ function bestLineup(team, model = MODEL) {
 // 반환: { blue: [{id, lane}], red: [...], p: 블루 승리 확률, penalty: 라인 감점 합 }
 // 126가지 5:5 분할을 전부 평가 → |P − 0.5|가 최소에서 BALANCE_EPS 안쪽 → 그중 라인 감점 최소 → 무작위.
 // 무작위 선택은 같은 조합 반복을 막아 개인 실력 추정도 빨라지게 한다(01 §3.2).
-function buildTeams(pool, rng = Math.random, model = MODEL) {
+// strong: 각 팀을 가장 강해지는 라인으로 세운다(선호 라인은 동점일 때만 본다).
+function buildTeams(pool, rng = Math.random, model = MODEL, { strong = false } = {}) {
   if (pool.length !== 10) throw new Error(`10명이 필요합니다 (현재 ${pool.length}명)`);
   const cands = [];
   for (let m = 1; m < 1 << 10; m += 2) {           // 0번은 항상 A팀 → 좌우 대칭 중복 제거
     if (m.toString(2).split('1').length !== 6) continue;
     const A = pool.filter((_, i) => m >> i & 1), B = pool.filter((_, i) => !(m >> i & 1));
-    const la = bestLineup(A, model), lb = bestLineup(B, model);
+    const la = bestLineup(A, model, strong), lb = bestLineup(B, model, strong);
     const eff = (t, l) => t.map((p, k) => model.atLane(p, l.lanes[k]));
     const p = model.winProb(eff(A, la), eff(B, lb));
     const side = (t, l) => t.map((x, k) => ({ id: x.id, lane: l.lanes[k] })).sort((x, y) => TEAM_LANES.indexOf(x.lane) - TEAM_LANES.indexOf(y.lane));
@@ -318,6 +321,10 @@ function buildTeams(pool, rng = Math.random, model = MODEL) {
   const ids = [...t.blue, ...t.red].map(x => x.id).sort().join();
   console.assert(t.penalty === 0 && Math.abs(t.p - 0.5) < 0.1 && ids === pool.map(x => x.id).sort().join(), 'buildTeams', t);
   console.assert([...t.blue, ...t.red].every(x => x.id.startsWith(x.lane)), 'buildTeams 주라인', t);
+  // strong: 선호(서폿)보다 등급이 높은 라인(탑)에 선다
+  const gp = (id, grades, lanes) => ({ id, mu: 0, sigma: 0, grades, lanes });
+  const five = [gp('a', { 탑: 2500, 서폿: 700 }, ['서폿']), gp('b', { 탑: 1000, 서폿: 1000 }, []), ...['정글', '미드', '원딜'].map(l => gp(l, { [l]: 1000 }, [l]))];
+  console.assert(bestLineup(five, MODELS.grade, true).lanes[0] === '탑' && bestLineup(five, MODELS.grade).lanes[0] === '서폿', 'bestLineup strong');
   const [[x1, x2], [y1, y2]] = rateTeams([[{ mu: 25, sigma: SIGMA }, { mu: 32.444, sigma: 5.123 }], [{ mu: 43.381, sigma: 2.421 }, { mu: 25.188, sigma: 6.211 }]]);
   const near = (a, b) => Math.abs(a - b) < 0.01;
   console.assert(near(x1.mu, 28.67) && near(x1.sigma, 8.07) && near(x2.mu, 33.83) && near(x2.sigma, 5.06), 'openskill 승리팀', x1, x2);

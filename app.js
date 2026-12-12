@@ -466,6 +466,8 @@ let extraIds = [], teamResult = null, pickQuery = '', sel = null, editId = null,
 // 화면에 마지막으로 그린 블루 승률. 다시 그릴 때 이 값에서 새 값까지 막대를 움직인다(통째로 다시 그려서 CSS 전환만으로는 안 움직인다).
 let shownP = 0.5;
 let lanePrefs = {};
+// 각 팀 최선의 포지션: 선호 라인 대신 팀마다 등급이 가장 높아지는 라인으로 세운다. 이 브라우저에 기억
+let strongPos = localStorage.getItem('njv.strong') !== '0'; // 기본 켬
 try { lanePrefs = JSON.parse(localStorage.getItem(LANE_KEY)) ?? {}; } catch {}
 
 const short = id => String(id).split('#')[0];
@@ -575,7 +577,7 @@ function buildView() {
       ${notice}
       <section class="card tb-result" id="res">
         <div class="vs"><b class="l blue num">${pct(shownP)}</b><div class="track"><span class="b" style="width:${shownP * 100}%"></span><span class="r" style="flex:1"></span></div><b class="red num">${pct(1 - shownP)}</b></div>
-        <div class="tb-sum">예상 승률 · ${summary(r)}</div>
+        <div class="tb-sum">예상 승률 · ${r.strong ? '최선 포지션 · ' : ''}${summary(r)}</div>
         ${mirror(r)}
       </section>
       ${foot}</div>
@@ -587,7 +589,9 @@ function buildView() {
     ${notice}
     <div class="cboard">
       <div class="cside"><section class="card"><h2>오늘 10명 <span class="num muted small">${picked.size}/10</span></h2>${slots()}
-        <div class="tb-meter">${meter()}</div></section></div>
+        <div class="tb-meter">${meter()}</div>
+        <button class="tb-opt" data-act="strong" role="switch" aria-checked="${strongPos}"><span class="box" aria-hidden="true">${strongPos ? '✓' : ''}</span>
+          <span><b>각 팀 최선의 포지션 지정</b><small>선호 라인 대신 팀마다 가장 강해지는 라인으로 세웁니다.</small></span></button></section></div>
       ${pool()}
     </div>
     ${foot}
@@ -634,6 +638,7 @@ app.addEventListener('click', e => {
     else if (!isFull()) picked.add(id);
     reset();
   } else if (act === 'lane') { tapLane(id, b.dataset.lane); reset(); }
+  else if (act === 'strong') { strongPos = !strongPos; try { localStorage.setItem('njv.strong', strongPos ? '1' : '0'); } catch {} reset(); }
   else if (act === 'edit') editId = editId === id ? null : id;
   else if (act === 'clear') { picked.clear(); editId = null; reset(); }
   else if (act === 'last') {
@@ -652,7 +657,7 @@ app.addEventListener('click', e => {
     const v = document.getElementById('newId').value.trim();
     if (v && !extraIds.includes(v) && !pg.has(v)) extraIds.push(v);
   } else if (act === 'build') {
-    teamResult = buildTeams([...picked].map(poolOf)); sel = null; editId = null;
+    teamResult = { ...buildTeams([...picked].map(poolOf), Math.random, MODEL, { strong: strongPos }), strong: strongPos }; sel = null; editId = null;
     app.innerHTML = buildView();
     animateBar();
     document.getElementById('res').scrollIntoView({ block: 'start' });

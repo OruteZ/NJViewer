@@ -346,6 +346,11 @@ details > summary { cursor: pointer; color: var(--muted); margin: var(--s6) 0 va
 .meter .over b { color: var(--warn); }
 .meter-note { font-size: var(--fs-1); color: var(--muted); margin: var(--s1) 0 0; }
 .meter-note.warn { color: var(--warn); }
+.tb-opt { display: flex; gap: var(--s2); align-items: flex-start; width: 100%; margin-top: var(--s3); padding: var(--s2) var(--s3); text-align: left; font: inherit; color: inherit; background: none; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; }
+.tb-opt[aria-checked="true"] { border-color: var(--accent); }
+.tb-opt .box { flex: none; display: grid; place-items: center; width: 1.2em; height: 1.2em; margin-top: .15em; border: 1.5px solid var(--muted); border-radius: 4px; font-size: var(--fs-1); line-height: 1; }
+.tb-opt[aria-checked="true"] .box { background: var(--accent); border-color: var(--accent); color: #fff; }
+.tb-opt small { display: block; color: var(--muted); font-size: var(--fs-1); }
 
 /* 결과: 라인 맞대결 판. 두 사람을 눌러 자리를 바꾼다 */
 .tb-narrow { max-width: 640px; margin: 0 auto; }
