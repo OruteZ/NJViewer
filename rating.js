@@ -132,11 +132,12 @@ function replay(games, seeds = {}, onGame, mvpW = MVP_W) {
 
 // ── 승률 모델 (갈아끼우는 단위) ──
 // 모델 = {
-//   name, desc,
+//   name, desc, label(사이트 선택 목록 이름),
 //   fit(games, { seeds, grades, onGame }) → Map(id → { mu, sigma, ... })
 //       games: allGames() 결과(시간순). onGame(m, blue, red)가 있으면 각 경기 직전, 그 경기에 선 라인 기준 실력으로 호출(온라인 검증용).
 //   atLane(p, lane) → { mu, sigma }: p(fit 결과 + 선호 lanes)가 그 라인에 섰을 때의 실력. 생략하면 mu − 라인 감점.
 //   winProb(a, b) → a팀 승리 확률. a, b: [atLane 결과, ...]
+//   fresh — 기록 없는 새 사람의 { mu, sigma } (생략하면 OpenSkill 초기값)
 //   sub, off — 부라인·선호 밖 라인 배정 감점(라인 배정 순서를 정하는 데 쓰고, atLane 기본값에서는 mu에서도 뺀다)
 // }
 // 새 모델은 MODELS에 한 줄 추가하면 된다. 비교: node compare_models.js
@@ -171,7 +172,7 @@ function ridgeModel(name, desc, lambda) {
     return id => ({ mu: b(id), sigma: 0 });
   };
   return {
-    name, desc, sub: 0.04, off: 0.1, // 로짓 단위. OpenSkill 쪽 감점 2·5와 비슷한 승률 차이
+    name, desc, sub: 0.04, off: 0.1, fresh: { mu: 0, sigma: 0 }, // 로짓 단위. OpenSkill 쪽 감점 2·5와 비슷한 승률 차이
     winProb: (a, b) => 1 / (1 + Math.exp(-(a.reduce((s, p) => s + p.mu, 0) - b.reduce((s, p) => s + p.mu, 0)))),
     fit(games, { onGame } = {}) {
       const sorted = [...games].sort((x, y) => when(x).localeCompare(when(y)));
@@ -208,14 +209,26 @@ function gradeModel(name, desc) {
   };
 }
 
+// [모델, 사이트 선택 목록에 보일 이름]
 const MODELS = Object.fromEntries([
-  gradeModel('grade', '등급표 MMR + Elo (기본, 07 문서. 고정 등급표, 경기로 갱신 안 함)'),
-  openskillModel('openskill-mvp', 'OpenSkill 승패 + 과거 MVP/ACE (과거 188판 Brier 0.237)', MVP_W),
-  openskillModel('openskill', 'OpenSkill 승패만', 0),
-  ridgeModel('ridge', '로지스틱 회귀(팀 Bradley-Terry) + 릿지 λ=10, 경기마다 재학습', 10),
-].map(m => [m.name, m]));
-for (const m of Object.values(MODELS)) m.atLane ??= (p, lane) => ({ mu: p.mu - lanePenalty(p, lane, m), sigma: p.sigma });
-const MODEL = MODELS[globalThis.location ? new URLSearchParams(location.search).get('model') : ''] ?? MODELS.grade;
+  [gradeModel('grade', '등급표 MMR + Elo (기본, 07 문서. 고정 등급표, 경기로 갱신 안 함)'), '등급표 MMR'],
+  [openskillModel('openskill-mvp', 'OpenSkill 승패 + 과거 MVP/ACE (과거 188판 Brier 0.237)', MVP_W), '승패 레이팅 + 과거 MVP/ACE'],
+  [openskillModel('openskill', 'OpenSkill 승패만', 0), '승패 레이팅'],
+  [ridgeModel('ridge', '로지스틱 회귀(팀 Bradley-Terry) + 릿지 λ=10, 경기마다 재학습', 10), '승패 회귀'],
+].map(([m, label]) => [m.name, Object.assign(m, { label })]));
+for (const m of Object.values(MODELS)) {
+  m.atLane ??= (p, lane) => ({ mu: p.mu - lanePenalty(p, lane, m), sigma: p.sigma });
+  m.fresh ??= { mu: MU, sigma: SIGMA }; // 기록이 하나도 없는 새 사람
+}
+// 고른 모델: 주소의 ?model=이름 > 이 브라우저에 저장된 선택(사이트의 모델 고르기) > 등급표
+const MODEL_KEY = 'njv.model';
+let MODEL = (() => {
+  if (!globalThis.location) return MODELS.grade;
+  let saved; try { saved = localStorage.getItem(MODEL_KEY); } catch {}
+  return MODELS[new URLSearchParams(location.search).get('model')] ?? MODELS[saved] ?? MODELS.grade;
+})();
+// 사이트에서 모델 바꾸기. 이후 기본값(predictWin·buildTeams·rateAll 등)이 이 모델을 쓰고, 선택은 이 브라우저에 저장된다.
+function setModel(name) { MODEL = MODELS[name] ?? MODEL; try { localStorage.setItem(MODEL_KEY, MODEL.name); } catch {} return MODEL; }
 
 // → Map(라이엇ID → { mu, sigma, score, games, last, provisional, dormant, tier, ...모델별 값 })
 // mu, sigma는 고른 모델(model)의 실력 추정. 팀 편성은 mu, sigma(predictWin, buildTeams).

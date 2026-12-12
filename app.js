@@ -4,7 +4,7 @@ const LANES = ['탑', '정글', '미드', '원딜', '서폿'];
 const MINUTES = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50];
 const MIN_STABLE = 3; // 이 판 수 미만은 리더보드에서 흐리게. 표본이 작으면 승률이 크게 흔들린다.
 const app = document.getElementById('app');
-let matches = [], players = [], historyRows = [], chart = null, icons = null, ratings = new Map();
+let matches = [], players = [], historyRows = [], chart = null, icons = null, ratings = new Map(), rateOpts = {};
 // 사람 단위. games: allGames(matches, history), pg: 인원 → [{ g, 승패, team, opp, lane }] (과거 기록 포함)
 let games = [], pg = new Map(), personOf = id => id;
 
@@ -362,6 +362,18 @@ app.addEventListener('click', e => {
 });
 app.addEventListener('change', e => {
   if (e.target.id === 'min') { minGames = +e.target.value; document.getElementById('board').innerHTML = boardTable(); }
+  if (e.target.id === 'model') {
+    setModel(e.target.value);
+    const u = new URL(location.href); // 주소의 ?model=이 있으면 다음에 열 때 이 선택을 덮으므로 뺀다
+    if (u.searchParams.has('model')) { u.searchParams.delete('model'); history.replaceState(null, '', u); }
+    ratings = rateAll(matches, rateOpts);
+    if (teamResult) recompute(teamResult);
+    const y = scrollY;
+    app.innerHTML = buildView();
+    animateBar();
+    scrollTo(0, y);
+    toast(`승률 모델: ${MODEL.label}`);
+  }
 });
 
 // ---------- 인원 상세 ----------
@@ -479,7 +491,7 @@ function tapLane(id, l) {
   lanePrefs[id] = [p[0] ?? '', p[1] ?? ''];
   try { localStorage.setItem(LANE_KEY, JSON.stringify(lanePrefs)); } catch {}
 }
-const poolOf = id => ({ id, ...(ratings.get(id) ?? { mu: MU, sigma: SIGMA }), lanes: prefOf(id).filter(Boolean) });
+const poolOf = id => ({ id, ...(ratings.get(id) ?? MODEL.fresh), lanes: prefOf(id).filter(Boolean) });
 const penOf = (id, lane) => lanePenalty(poolOf(id), lane);
 const isFull = () => picked.size === 10;
 const pickIds = () => [...[...pg].sort((a, b) => b[1].length - a[1].length).map(([id]) => id), ...extraIds];
@@ -566,6 +578,10 @@ function mirror(r) {
     <div class="mirror">${LANES.map((l, i) => `<div class="mrow">${who('blue', i)}<span class="mln">${l}</span>${who('red', i)}</div>`).join('')}</div>`;
 }
 
+// 승률 모델 고르기(rating.js의 MODELS). 바꾸면 지금 짠 팀은 그대로 두고 승률만 그 모델로 다시 계산한다.
+const modelPick = () => `<label class="muted small">승률 모델 <select id="model" title="${esc(MODEL.desc)}">${Object.values(MODELS).map(m =>
+  `<option value="${m.name}"${m === MODEL ? ' selected' : ''} title="${esc(m.desc)}">${esc(m.label)}</option>`).join('')}</select></label>`;
+
 function buildView() {
   const notice = games.length < 30 ? `<p class="notice">경기가 ${games.length}판뿐이라 예측 정확도가 낮습니다. 지금은 무작위로 나누는 것과 큰 차이가 없습니다.</p>` : '';
   const foot = `<p class="muted small">선호 라인은 이 브라우저에만 저장됩니다. 기본값은 "남는데 감"입니다.
@@ -573,11 +589,11 @@ function buildView() {
   if (teamResult) {
     const r = teamResult;
     return `<div class="tb-narrow">
-      ${pageHead('팀 짜기', sel ? '바꿀 상대를 누르세요. 같은 사람을 다시 누르면 취소됩니다.' : '두 사람을 차례로 누르면 자리를 바꿉니다. 예상 승률이 바로 다시 계산됩니다.')}
+      ${pageHead('팀 짜기', sel ? '바꿀 상대를 누르세요. 같은 사람을 다시 누르면 취소됩니다.' : '두 사람을 차례로 누르면 자리를 바꿉니다. 예상 승률이 바로 다시 계산됩니다.', modelPick())}
       ${notice}
       <section class="card tb-result" id="res">
         <div class="vs"><b class="l blue num">${pct(shownP)}</b><div class="track"><span class="b" style="width:${shownP * 100}%"></span><span class="r" style="flex:1"></span></div><b class="red num">${pct(1 - shownP)}</b></div>
-        <div class="tb-sum">예상 승률 · ${r.strong ? '최선 포지션 · ' : ''}${summary(r)}</div>
+        <div class="tb-sum">예상 승률(${esc(MODEL.label)}) · ${r.strong ? '최선 포지션 · ' : ''}${summary(r)}</div>
         ${mirror(r)}
       </section>
       ${foot}</div>
@@ -585,7 +601,7 @@ function buildView() {
         '<button class="btn" data-act="copy">디스코드용 복사</button>')}`;
   }
   return `
-    ${pageHead('팀 짜기', '이름을 누르면 "오늘 10명" 칸에 들어갑니다. 칸을 누르면 라인을 고칩니다. 짠 뒤에는 자리를 직접 바꿀 수 있습니다.')}
+    ${pageHead('팀 짜기', '이름을 누르면 "오늘 10명" 칸에 들어갑니다. 칸을 누르면 라인을 고칩니다. 짠 뒤에는 자리를 직접 바꿀 수 있습니다.', modelPick())}
     ${notice}
     <div class="cboard">
       <div class="cside"><section class="card"><h2>오늘 10명 <span class="num muted small">${picked.size}/10</span></h2>${slots()}
@@ -752,7 +768,8 @@ Promise.all([
   historyRows = h.map(x => ({ ...x, ...Object.fromEntries(HISTORY_IDS.map(k => [k, personOf(x[k])])) }));
   games = allGames(matches, historyRows, players);
   buildPersonGames();
-  ratings = rateAll(matches, { history: historyRows, players, grades: gr });
+  rateOpts = { history: historyRows, players, grades: gr };
+  ratings = rateAll(matches, rateOpts);
   updatedAt = m.reduce((t, x) => String(x['기록 시각'] ?? '') > t ? String(x['기록 시각']) : t, '');
   document.getElementById('updated').textContent = `데이터 갱신 ${updatedAt || '-'} · 전체 ${games.length}판(상세 기록 ${matches.length}판) · 챔피언·아이템 이미지는 Riot Data Dragon`;
   app.removeAttribute('aria-busy'); route(); addEventListener('hashchange', route); })
